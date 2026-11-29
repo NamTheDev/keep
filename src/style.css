@@ -14,7 +14,6 @@ html,body,#app{height:100%;min-width:320px}
 .page-title{font-size:var(--font-size-title);line-height:30px}
 .search-box{width:min(340px,100%)}
 .search-box .form-control{flex-basis:0}
-.quick-bar{width:calc(100% - 2 * var(--content-gutter));max-width:500px;margin:0 auto 10px;padding:3px var(--card-inset);flex-shrink:0}
 .quick-bar.is-editing{padding:10px var(--card-inset)}
 .quick-text{min-height:36px;resize:none}
 .quick-bar.is-editing .quick-text{min-height:42px;resize:vertical}
@@ -23,7 +22,7 @@ html,body,#app{height:100%;min-width:320px}
 .note-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:var(--content-gap);align-items:start}
 .note-grid.is-list{grid-template-columns:minmax(0,500px)}
 .card{--bs-card-bg:var(--surface);--bs-card-border-color:var(--outline-soft);--bs-card-spacer-x:var(--card-inset);--bs-card-spacer-y:12px;--bs-card-cap-bg:transparent;--bs-card-body-gap:4px}
-.quick-bar{--bs-card-bg:var(--base)}
+.quick-bar{width:calc(100% - 2 * var(--content-gutter));max-width:500px;margin:0 auto 10px;padding:3px var(--card-inset);flex-shrink:0;--bs-card-bg:var(--base)}
 .note-window{width:100%;max-width:500px}
 .note-window:hover{border-color:var(--outline)}
 .note-titlebar{min-height:32px;padding:6px 12px 0}

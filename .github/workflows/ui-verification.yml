@@ -24,7 +24,7 @@ jobs:
         run: |
           bun install
           bun run typecheck
-          bun test tests/sync-merge.test.ts tests/sync-database.test.ts
+          bun test tests/sync-merge.test.ts tests/sync-database.test.ts tests/markdown.test.ts
           bun run build
           bun build tests/sync-storage-browser.ts --target browser --outfile dist/sync-storage-test.js
       - name: Install Playwright Chromium
