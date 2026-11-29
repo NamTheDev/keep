@@ -131,7 +131,7 @@ function renderBoard():void {
   const notes=filterNotes();
   if (!notes.length) {
     const messages:Record<string,[string,string,string]>={
-      notes:['Nothing on your desktop yet','Start a new note and make this space yours.','note'],
+      notes:['An empty and depressing workspace...','Start a new note and make this space yours.','note'],
       archive:['Your archive is empty','Archived notes will be kept safely here.','archive'],
       trash:['Recycle Bin is empty','Deleted notes will appear here.','trash'],
       reminders:['No reminders yet','Set a reminder on any note to see it here.','bell']
