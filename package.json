@@ -16,5 +16,8 @@
   "devDependencies": {
     "typescript": "^5.9.3",
     "lucide-static": "1.77.0"
+  },
+  "dependencies": {
+    "markdown-it": "15.0.3"
   }
 }

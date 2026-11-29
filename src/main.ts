@@ -395,6 +395,7 @@ function execute(action:string,button:HTMLElement):void {
 }
 
 app.addEventListener('click',event=>{
+  if((event.target as Element).closest('.note-text a'))return;
   const button=(event.target as Element).closest<HTMLElement>('[data-action]');
   if(button){
     const action=button.getAttribute('data-action')??'';
@@ -454,7 +455,6 @@ app.addEventListener('keydown',event=>{
       event.preventDefault();event.stopPropagation();resetQuickComposer();node.blur();return;
     }
   }
-  if(node.matches('[data-action="editNote"]')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();execute('editNote',node);}
   if(node.id==='newLabelInput'&&event.key==='Enter'){event.preventDefault();execute('addLabel',node);}
 });
 document.addEventListener('click',event=>{
