@@ -17,3 +17,7 @@ Saved note changes use WebSocket events, revision cursors, acknowledgements, and
 
 ## Verification
 CI tests the cross-origin Pages-style frontend against a separate Bun backend, pairing two browser contexts, bidirectional saved-note propagation and revocation. Public smoke tests verify the Pages feature configuration, API health, redirect and CORS. Owner recovery or a pairing token is required to move an existing Railway-origin session to Pages; credentials and browser storage cannot cross origins automatically.
+
+### Targeted Undo
+
+A compatible server advertises `targetedUndo` in its ready frame. Undo references the original accepted operation; the server checks device, workspace, note identity, and the affected state history in its transaction before reversing only archive/trash flags. A deleted or changed note is rejected. Undo requests are idempotent and persisted separately from the old mutation queue for rollback compatibility. Older backends do not expose cloud Undo; manual Restore remains available.

@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 
 SITE=Path("/tmp/keep-rollback-site")
 PRIOR=Path("/tmp/keep-rollback-prior/dist")
-CANDIDATE=Path("dist").resolve()
+CANDIDATE=Path(os.environ.get("KEEP_MITIGATION_DIST","dist")).resolve()
 LOCAL="http://127.0.0.1:8766/"
 LIVE="https://namthedev.github.io/keep/"
 KEYS=("cache-control","etag","last-modified","age","vary","x-cache","x-served-by","server","date")

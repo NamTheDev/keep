@@ -52,7 +52,7 @@ with sync_playwright() as p:
     assert page.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1')).labels.length")==0
     footer=page.locator('.note-window .note-foot')
     assert footer.locator('button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==[
-        'Edit note','Change color','Add reminder','Edit labels','Archive','Make a copy','Move to Recycle Bin']
+        'Edit note','Change color','Add reminder','Edit labels','Archive','Duplicate note','Move to Recycle Bin']
     assert page.locator('[data-kind="more"]').count()==0
     assert page.locator('.material-symbols-rounded').count() > 12
     assert page.locator('#navRoot .ui-icon').first.evaluate('(e)=>e.textContent.trim().length>0')
@@ -210,11 +210,35 @@ with sync_playwright() as p:
     card.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
     expect(card).to_have_count(0)
     expect(page.locator('#toastRoot')).to_contain_text('Moved to Recycle Bin')
-    expect(page.locator('#toastRoot')).to_contain_text('Restore it there if needed.')
-    assert page.locator('[data-action="undo"]').count()==0
+    expect(page.locator('#toastRoot')).to_contain_text('You can restore it from the Recycle Bin.')
+    page.get_by_role('button',name='Undo',exact=True).click()
+    expect(card).to_have_count(1)
+    expect(page.locator('#toastRoot')).to_contain_text('Undone')
+    assert card.get_attribute('data-note')==original_id
+    page.get_by_role('button',name='Dismiss message',exact=True).focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('#searchInput')).to_be_focused()
+    card.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
     page.locator('[data-view="trash"]').first.click()
     expect(card).to_have_count(1)
     assert card.locator('.note-foot button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==['Restore','Delete permanently']
+    permanent=card.get_by_role('button',name='Delete permanently',exact=True)
+    for key in ('Enter','Escape'):
+        permanent.click()
+        expect(page.get_by_role('button',name='Cancel',exact=True)).to_be_focused()
+        page.keyboard.press(key)
+        expect(card).to_have_count(1)
+        expect(permanent).to_be_focused()
+    permanent.click()
+    page.keyboard.press('Tab')
+    expect(page.get_by_role('button',name='Continue',exact=True)).to_be_focused()
+    page.keyboard.press('Tab')
+    expect(page.get_by_role('button',name='Cancel',exact=True)).to_be_focused()
+    page.keyboard.press('Shift+Tab')
+    expect(page.get_by_role('button',name='Continue',exact=True)).to_be_focused()
+    page.locator('#dialogRoot .dialog-backdrop').click(position={'x':2,'y':2})
+    expect(card).to_have_count(1)
+    expect(permanent).to_be_focused()
     card.locator('[data-action="restore"]').click()
     expect(card).to_have_count(0)
     page.locator('[data-view="notes"]').first.click()
@@ -223,6 +247,19 @@ with sync_playwright() as p:
     page.reload()
     expect(card).to_have_count(1)
     assert card.get_attribute('data-note')==original_id
+    # Archive Undo is scoped, and permanent deletion needs explicit confirmation.
+    card.get_by_role('button',name='Archive',exact=True).click()
+    page.get_by_role('button',name='Undo',exact=True).click()
+    expect(card).to_have_count(1)
+    page.locator('#quickNoteText').fill('Permanent deletion fixture')
+    page.locator('[data-action="saveQuickNote"]').click()
+    gone=page.locator('.note-window').filter(has_text='Permanent deletion fixture')
+    gone.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
+    page.locator('[data-view="trash"]').first.click()
+    gone.get_by_role('button',name='Delete permanently',exact=True).click()
+    page.get_by_role('button',name='Continue',exact=True).click()
+    expect(gone).to_have_count(0)
+    page.locator('[data-view="notes"]').first.click()
     # Export is a sidebar action, not a toolbar or settings-dialog duplicate.
     with page.expect_download() as d:
         page.locator('summary',has_text='Data & help').click()
@@ -241,7 +278,7 @@ with sync_playwright() as p:
     # duplicate, then remove duplicate
     checklist=page.locator('.note-window').filter(has_text='QA List 98')
     checklist_id=checklist.get_attribute('data-note')
-    checklist.get_by_role('button',name='Make a copy',exact=True).click()
+    checklist.get_by_role('button',name='Duplicate note',exact=True).click()
     expect(page.locator('.note-window').filter(has_text='QA List 98')).to_have_count(2)
     copied=page.evaluate("""(id)=>{
       const notes=JSON.parse(localStorage.getItem('notekeep98-v1')).notes;
@@ -310,21 +347,69 @@ with sync_playwright() as p:
     for width in (390,320):
         mobile.set_viewport_size({'width':width,'height':844})
         mobile_card=mobile.locator('.note-window').filter(has_text='Mobile card fixture')
-        expect(mobile_card.get_by_role('button',name='Make a copy',exact=True)).to_be_visible()
+        expect(mobile_card.get_by_role('button',name='Duplicate note',exact=True)).to_be_visible()
         expect(mobile_card.get_by_role('button',name='Move to Recycle Bin',exact=True)).to_be_visible()
         assert mobile_card.evaluate("""(card)=>{
           const bounds=card.getBoundingClientRect();
           return [...card.querySelectorAll('.note-foot button')].every(b=>{
-            const r=b.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;
+            const r=b.getBoundingClientRect();return r.width>=32&&r.height>=32&&r.left>=bounds.left-1&&r.right<=bounds.right+1;
           });
         }""")
         assert mobile.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        tools=mobile_card.locator('.note-foot button')
+        assert tools.count()==7
+        # Enter the toolbar using a real keyboard transition (not pointer-mode programmatic focus).
+        mobile_card.locator('[data-action="pin"]').focus()
+        mobile.keyboard.press('Tab')
+        for index in range(7):
+            expect(tools.nth(index)).to_be_focused()
+            assert tools.nth(index).evaluate("(e)=>getComputedStyle(e).outlineStyle !== 'none'")
+            if index<6: mobile.keyboard.press('Tab')
+        mobile.screenshot(path=str(results/f'toolbar-{width}.png'),full_page=True)
+    # CSS zoom approximates layout reflow; actual browser zoom is not claimed.
+    mobile.set_viewport_size({'width':640,'height':844})
+    mobile.evaluate("document.documentElement.style.zoom='2'")
+    mobile.screenshot(path=str(results/'toolbar-200pct-css-zoom.png'),full_page=True)
+    print('CSS 200% zoom horizontal overflow:',mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth'))
+    mobile.evaluate("document.documentElement.style.zoom=''")
     mobile.set_viewport_size({'width':390,'height':844})
     mobile.screenshot(path=str(results/'mobile.png'),full_page=True)
     print('mobile horizontal overflow:',mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth'))
     print('errors',errors)
     assert not errors, errors
     assert mobile.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    # Storage failure specifically during Undo: original trash state must survive.
+    undo_blocked=browser.new_page()
+    undo_blocked.goto(base_url)
+    undo_blocked.locator('#quickNoteText').fill('Undo failure fixture')
+    undo_blocked.locator('[data-action="saveQuickNote"]').click()
+    target=undo_blocked.locator('.note-window').filter(has_text='Undo failure fixture')
+    target.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
+    undo_blocked.evaluate("""()=>{const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){if(k==='notekeep98-v1')throw new DOMException('quota','QuotaExceededError');return original.call(this,k,v);}}""")
+    undo_blocked.get_by_role('button',name='Undo',exact=True).click()
+    expect(undo_blocked.locator('#toastRoot')).to_contain_text('Could not save to browser storage')
+    expect(target).to_have_count(0)
+    undo_blocked.locator('[data-view="trash"]').first.click()
+    expect(target).to_have_count(1)
+    undo_blocked.close()
+    # Valid existing sample-origin notes, edited samples, labels and mixed states survive launch.
+    preserved=browser.new_page()
+    preserved.add_init_script("""(()=>{if(localStorage.getItem('notekeep98-v1'))return;
+      const stamp='2026-01-01T00:00:00.000Z',base={body:'Original content',checklist:false,items:[],color:'#ffffff',pinned:false,archived:false,trashed:false,labels:['Work'],reminder:null,createdAt:stamp,updatedAt:stamp};
+      const data={notes:[{...base,id:'sample-1',title:'Welcome to keep!',pinned:true},{...base,id:'sample-2',title:'Edited sample',body:'User changed this',archived:true},{...base,id:'custom-1',title:'Custom note',labels:['Personal']}],labels:['Work','Personal'],list:false,collapsed:false};
+      localStorage.setItem('notekeep98-v1',JSON.stringify(data));window.__fixture=JSON.stringify(data);
+    })();""")
+    preserved.goto(base_url)
+    assert preserved.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1'))")==preserved.evaluate("JSON.parse(window.__fixture)")
+    original_data=preserved.evaluate("JSON.parse(window.__fixture)")
+    preserved.reload()
+    assert preserved.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1'))")==original_data
+    expect(preserved.get_by_text('Welcome to keep!',exact=True)).to_be_visible()
+    preserved.locator('[data-view="archive"]').first.click()
+    expect(preserved.get_by_text('Edited sample',exact=True)).to_be_visible()
+    assert preserved.get_by_text('Restore samples',exact=True).count()==0
+    preserved.close()
     # Storage quota/denial regression: no false "Note saved" and editor stays open.
     blocked=browser.new_page(viewport={'width':1280,'height':800})
     blocked.add_init_script("""(() => {

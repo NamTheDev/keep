@@ -11,6 +11,10 @@ export interface Principal {deviceId:string;workspaceId:string;owner:boolean;fam
 type SessionRow={device_id:string;workspace_id:string;owner:number;family_id:string};
 type StoredNote={revision:number;value:string|null};
 type Outcome=Extract<ServerMessage,{type:'ack'|'conflict'|'error'}>;
+type UndoFields=Pick<Note,'archived'|'trashed'|'createdAt'>;
+const flags=(n:Note):UndoFields=>({archived:n.archived,trashed:n.trashed,createdAt:n.createdAt});
+const sameFlags=(a:UndoFields,b:UndoFields)=>a.archived===b.archived&&a.trashed===b.trashed&&a.createdAt===b.createdAt;
+const sameContent=(a:Note,b:Note)=>JSON.stringify([a.id,a.title,a.body,a.checklist,a.items,a.color,a.pinned,a.labels,a.reminder,a.createdAt])===JSON.stringify([b.id,b.title,b.body,b.checklist,b.items,b.color,b.pinned,b.labels,b.reminder,b.createdAt]);
 export class SyncDatabase {
   readonly db:Database;
   constructor(path:string,private readonly maxDevices=10,private readonly maxNotes=5000,private readonly maxBytes=50*1024*1024){
@@ -23,6 +27,7 @@ export class SyncDatabase {
       CREATE TABLE IF NOT EXISTS notes(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, note_id TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT, PRIMARY KEY(workspace_id,note_id));
       CREATE TABLE IF NOT EXISTS note_revisions(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, note_id TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,note_id,revision));
       CREATE TABLE IF NOT EXISTS mutations(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,operation_id));
+      CREATE TABLE IF NOT EXISTS undo_actions(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, device_id TEXT NOT NULL, note_id TEXT NOT NULL, revision INTEGER NOT NULL, previous TEXT NOT NULL, expected TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id,operation_id));
       CREATE TABLE IF NOT EXISTS sync_events(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,revision));
       CREATE TABLE IF NOT EXISTS conflicts(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,operation_id));
       CREATE TABLE IF NOT EXISTS maintenance_resets(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -124,13 +129,32 @@ export class SyncDatabase {
         this.db.run('INSERT INTO conflicts(workspace_id,operation_id,payload,created_at) VALUES(?,?,?,?)',[w,m.operationId,JSON.stringify(c),now]);
         return record({type:'conflict',conflict:c});
       };
-      if(m.baseRevision!==0&&!historical)return conflict(['missing-base']);
-      if(current&&current.value===null&&m.value!==null)return conflict(['deleted-note']);
-      if(!current&&m.baseRevision!==0)return conflict(['missing-note']);
-      if(current&&m.baseRevision===0)return conflict(['existing-id']);
-      const merged=mergeNote(ancestor,m.value,remote);
-      if(!merged.ok)return conflict(merged.fields);
-      const next=merged.value===null?null:JSON.stringify({...merged.value,updatedAt:new Date(now).toISOString()});
+      let value:Note|null;
+      let undoReceipt:{previous:UndoFields;expected:UndoFields}|null=null;
+      const reject=(code:string)=>record({type:'error',code,operationId:m.operationId});
+      if(m.undoOf!==undefined){
+        if(m.value!==null||m.baseRevision!==0||m.noteId==='__keep_labels__')return reject('undo-invalid');
+        const receipt=this.db.query<{device_id:string;note_id:string;revision:number;previous:string;expected:string;consumed:number},[string,string]>('SELECT device_id,note_id,revision,previous,expected,consumed FROM undo_actions WHERE workspace_id=? AND operation_id=?').get(w,m.undoOf);
+        if(!receipt||receipt.device_id!==p.deviceId||receipt.note_id!==m.noteId||receipt.consumed)return reject('undo-original-unavailable');
+        if(!remote)return reject('undo-missing-note');
+        const previous=JSON.parse(receipt.previous) as UndoFields,expected=JSON.parse(receipt.expected) as UndoFields;
+        // Include the whole post-action flag history, not just the latest value (ABA protection).
+        const history=this.db.query<{value:string|null},[string,string,number]>('SELECT value FROM note_revisions WHERE workspace_id=? AND note_id=? AND revision>? ORDER BY revision').all(w,m.noteId,receipt.revision);
+        if(!sameFlags(flags(remote),expected)||history.some(row=>{const n=unpack(row.value);return !n||!sameFlags(flags(n),expected);}))return reject('undo-changed');
+        value={...remote,archived:previous.archived,trashed:previous.trashed};
+      }else{
+        if(m.baseRevision!==0&&!historical)return conflict(['missing-base']);
+        if(current&&current.value===null&&m.value!==null)return conflict(['deleted-note']);
+        if(!current&&m.baseRevision!==0)return conflict(['missing-note']);
+        if(current&&m.baseRevision===0)return conflict(['existing-id']);
+        const merged=mergeNote(ancestor,m.value,remote);
+        if(!merged.ok)return conflict(merged.fields);
+        value=merged.value;
+        // Only record an actual state-only mutation; never use a rejected or content-changing action.
+        if(m.noteId!=='__keep_labels__'&&ancestor&&m.value&&remote&&value&&sameContent(ancestor,m.value)&&sameContent(remote,value)&&!sameFlags(flags(remote),flags(value)))
+          undoReceipt={previous:flags(remote),expected:flags(value)};
+      }
+      const next=value===null?null:JSON.stringify({...value,updatedAt:new Date(now).toISOString()});
       const usage=this.db.query<{n:number;bytes:number},[string,string]>('SELECT COUNT(value) AS n, COALESCE(SUM(length(CAST(value AS BLOB))),0) AS bytes FROM notes WHERE workspace_id=? AND note_id<>?').get(w,m.noteId)!;
       if(next!==null&&(usage.n>=this.maxNotes||usage.bytes+Buffer.byteLength(next)>this.maxBytes))return {type:'error',code:'workspace-quota',operationId:m.operationId};
       const revision=this.db.query<{revision:number},[string]>('UPDATE workspaces SET revision=revision+1 WHERE id=? RETURNING revision').get(w)!.revision;
@@ -138,6 +162,8 @@ export class SyncDatabase {
       this.db.run('INSERT INTO note_revisions(workspace_id,note_id,revision,value,created_at) VALUES(?,?,?,?,?)',[w,m.noteId,revision,next,now]);
       const note={noteId:m.noteId,revision,value:unpack(next)};
       this.db.run('INSERT INTO sync_events(workspace_id,revision,payload,created_at) VALUES(?,?,?,?)',[w,revision,JSON.stringify({type:'change',workspaceRevision:revision,note}),now]);
+      if(undoReceipt)this.db.run('INSERT INTO undo_actions(workspace_id,operation_id,device_id,note_id,revision,previous,expected) VALUES(?,?,?,?,?,?,?)',[w,m.operationId,p.deviceId,m.noteId,revision,JSON.stringify(undoReceipt.previous),JSON.stringify(undoReceipt.expected)]);
+      if(m.undoOf!==undefined)this.db.run('UPDATE undo_actions SET consumed=1 WHERE workspace_id=? AND operation_id=?',[w,m.undoOf]);
       return record({type:'ack',operationId:m.operationId,workspaceRevision:revision,note});
     })();
   }

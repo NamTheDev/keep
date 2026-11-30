@@ -8,6 +8,7 @@ import {expandQuickComposer,resetQuickComposer,resizeQuickText} from './ui/quick
 import {downloadBackup} from './features/notes/backup';
 import {CloudSync} from './features/sync/client';
 import {mergeNote} from './features/sync/merge';
+import {duplicateNote,inverse,stateUndo,type UndoRecord} from './features/notes/actions';
 
 type Dialog = 'editor' | 'reminder' | 'labels' | 'settings' | 'about' | 'confirm' | null;
 type PopupKind = 'color' | 'labels' | null;
@@ -30,6 +31,8 @@ let confirmAction: (()=>void) | null = null;
 let confirmTitle = '';
 let confirmMessage = '';
 let toastTimer: number | undefined;
+let undo:UndoRecord|null=null;
+let confirmFocus:{action:string;id:string}|null=null;
 
 // Normalize inbound ChatGPT/referral tracking without disrupting local notes.
 const canonicalUrl = new URL(window.location.href);
@@ -62,14 +65,40 @@ function mutate(fn:()=>void): boolean {
   render();
   return true;
 }
-function notify(message: string, error = false): void {
+function clearToast():void {
+  const root=$('#toastRoot');if(!root)return;
+  const focused=root.contains(document.activeElement);root.innerHTML='';undo=null;
+  if(focused)$('#searchInput')?.focus();
+}
+function notify(message: string, error = false, action:UndoRecord|null=null): void {
+  undo=action;
   if (toastTimer) window.clearTimeout(toastTimer);
   const root = $('#toastRoot'); if (!root) return;
-  root.innerHTML = `<div role="${error?'alert':'status'}" class="toast show ${error?'toast-error':''} d-flex align-items-center gap-3 p-3"><span>${html(message)}</span><button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="dismissToast" aria-label="Dismiss message">${icon('x')}</button></div>`;
-  toastTimer = window.setTimeout(()=>{root.innerHTML='';},error?8000:4500);
+  root.innerHTML = `<div role="${error?'alert':'status'}" class="toast show ${error?'toast-error':''} d-flex align-items-center gap-3 p-3"><span>${html(message)}</span>${action?'<button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="undo">Undo</button>':''}<button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="dismissToast" aria-label="Dismiss message">${icon('x')}</button></div>`;
+  toastTimer = window.setTimeout(clearToast,error?8000:4500);
 }
-function mutationWithNotice(message: string, fn:()=>void): void {
-  if(mutate(fn))notify(message);
+function changeNoteState(noteId:string,message:string,fn:(note:Note)=>void):void{
+  const note=getNote(noteId);if(!note)return;
+  const before=structuredClone(note);
+  if(!mutate(()=>{fn(note);note.updatedAt=now();}))return;
+  const action=stateUndo(before,note);
+  if(cloud?.active){
+    const operationId=cloud.lastOperation(noteId),workspaceId=cloud.workspaceId;
+    if(!cloud.canUndo||!operationId||!workspaceId){notify(message);return;}
+    Object.assign(action,{operationId,workspaceId});
+  }
+  notify(message,false,action);
+}
+function applyUndo():void{
+  const action=undo;clearToast();if(!action)return;
+  if(action.workspaceId){
+    if(!cloud?.active||!action.operationId){notify('Undo unavailable; workspace changed.',true);return;}
+    cloud.requestUndo(action.noteId,action.operationId,action.workspaceId);return;
+  }
+  if(cloud?.active){notify('Undo unavailable; workspace changed.',true);return;}
+  const result=inverse(getNote(action.noteId),action);
+  if(!result.ok){notify(result.message,true);return;}
+  if(mutate(()=>{data.notes=data.notes.map(n=>n.id===action.noteId?result.value:n);}))notify('Undone');
 }
 function counts(): Record<string,number> {
   return {
@@ -271,11 +300,21 @@ function renderDialog():void {
       <div class="dialog-body min-h-0 py-4"><div class="dialog-icon-message">${icon('computer')}<div><h3 class="m-0 mb-2">keep</h3><p>Version 1.0<br>TypeScript + Bun.js<br>Independent local-first notes application</p></div></div><p class="dialog-note form-text">Minimal Catppuccin interface with Bootstrap 6. Notes are stored only in your browser; this is not Google Keep and does not connect to Google.</p></div><div class="dialog-footer d-flex flex-wrap justify-content-end align-items-center gap-3 py-3"><button class="chrome-btn primary btn-solid theme-primary btn rounded-5" data-action="closeDialog">OK</button></div></dialog></div>`;return;
   }
   if(dialog==='confirm'){
-    root.innerHTML=`<div class="dialog-backdrop d-flex align-items-center justify-content-center"><dialog class="dialog-window dialog show window medium rounded-7" role="alertdialog" aria-modal="true" aria-label="${html(confirmTitle)}" open>${windowHeader(confirmTitle)}
+    root.innerHTML=`<div class="dialog-backdrop d-flex align-items-center justify-content-center" data-action="backdrop"><dialog class="dialog-window dialog show window medium rounded-7" role="alertdialog" aria-modal="true" aria-label="${html(confirmTitle)}" open>${windowHeader(confirmTitle)}
       <div class="dialog-body min-h-0 py-4"><div class="dialog-icon-message">${icon('warning')}<p>${html(confirmMessage)}</p></div></div><div class="dialog-footer d-flex flex-wrap justify-content-end align-items-center gap-3 py-3"><button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="closeDialog">Cancel</button><button class="chrome-btn primary btn-solid theme-primary btn rounded-5" data-action="confirm">Continue</button></div></dialog></div>`;
+    root.querySelector<HTMLButtonElement>('[data-action="closeDialog"]')?.focus();
   }
 }
-function confirm(title:string,message:string,action:()=>void):void {confirmTitle=title;confirmMessage=message;confirmAction=action;dialog='confirm';closePopup();renderDialog();}
+function confirm(title:string,message:string,action:()=>void):void {
+  const trigger=document.activeElement as HTMLElement|null;confirmFocus=trigger?{action:trigger.dataset.action??'',id:trigger.dataset.id??''}:null;
+  confirmTitle=title;confirmMessage=message;confirmAction=action;dialog='confirm';closePopup();renderDialog();
+}
+function finishConfirm(accepted:boolean):void{
+  const fn=confirmAction,focus=confirmFocus;confirmAction=null;confirmFocus=null;dialog=null;renderDialog();
+  if(accepted)fn?.();
+  const target=focus?[...document.querySelectorAll<HTMLElement>('button[data-action]')].find(el=>el.dataset.action===focus.action&&(el.dataset.id??'')===focus.id):null;
+  (target??$<HTMLElement>('#searchInput'))?.focus();
+}
 function closePopup():void {popup={kind:null,target:null,anchor:null};const root=$('#popupRoot');if(root)root.innerHTML='';}
 function openPopup(kind:PopupKind,target:string|null,anchor:HTMLElement):void {
   if(popup.kind===kind && popup.target===target){closePopup();return;}
@@ -334,7 +373,7 @@ function execute(action:string,button:HTMLElement):void {
     case 'saveQuickNote':saveQuickNote();break;
     case 'cancelQuickNote':resetQuickComposer();break;
     case 'cancelEditor':closeEditor();break;
-    case 'closeDialog':dialog=null;closePopup();renderDialog();break;
+    case 'closeDialog':if(dialog==='confirm'){finishConfirm(false);break;}dialog=null;closePopup();renderDialog();break;
     case 'manageLabels':dialog='labels';closePopup();renderDialog();break;
     case 'settings':dialog='settings';closePopup();renderDialog();break;
     case 'about':dialog='about';closePopup();renderDialog();break;
@@ -365,22 +404,23 @@ function execute(action:string,button:HTMLElement):void {
       setReminder(stamp.toISOString());break;
     }
     case 'removeReminder':setReminder(null);break;
-    case 'archive':mutationWithNotice('Note moved',()=>{const n=getNote(noteId);if(n){n.archived=!n.archived;n.updatedAt=now();}});closePopup();break;
-    case 'delete':mutationWithNotice('Moved to Recycle Bin. Restore it there if needed.',()=>{const n=getNote(noteId);if(n){n.trashed=true;n.archived=false;n.updatedAt=now();}});closePopup();break;
-    case 'restore':mutationWithNotice('Note restored',()=>{const n=getNote(noteId);if(n){n.trashed=false;n.updatedAt=now();}});break;
+    case 'archive':changeNoteState(noteId,'Note moved',n=>{n.archived=!n.archived;});closePopup();break;
+    case 'delete':changeNoteState(noteId,'Moved to Recycle Bin. You can restore it from the Recycle Bin.',n=>{n.trashed=true;n.archived=false;});closePopup();break;
+    case 'restore':changeNoteState(noteId,'Note restored',n=>{n.trashed=false;});break;
     case 'deleteForever':confirm('Delete permanently?','This note will be removed permanently. This action cannot be undone.',()=>{if(!mutate(()=>data.notes=data.notes.filter(n=>n.id!==noteId)))return;
       dialog=null;renderDialog();notify('Note deleted permanently');});break;
     case 'emptyTrash':confirm('Empty Recycle Bin?','All notes in the Recycle Bin will be permanently deleted. This cannot be undone.',()=>{if(!mutate(()=>data.notes=data.notes.filter(n=>!n.trashed)))return;
       dialog=null;renderDialog();notify('Recycle Bin emptied');});break;
     case 'duplicate':{
-      const n=getNote(noteId);if(n&&!n.trashed){const copy=structuredClone(n);copy.id=id();copy.createdAt=now();copy.updatedAt=now();copy.pinned=false;copy.items=copy.items.map(i=>({...i,id:id()}));if(mutate(()=>data.notes.unshift(copy)))notify('Note duplicated');}closePopup();break;
+      const n=getNote(noteId);if(n&&!n.trashed){const copy=duplicateNote(n);if(mutate(()=>data.notes.unshift(copy)))notify('Note duplicated');}closePopup();break;
     }
     case 'export':closePopup();exportData();break;
     case 'import':closePopup();$<HTMLInputElement>('#importInput')?.click();break;
-    case 'confirm':{const fn=confirmAction;confirmAction=null;dialog=null;renderDialog();fn?.();break;}
+    case 'confirm':finishConfirm(true);break;
     case 'toggleView':mutate(()=>{data.list=!data.list;});closePopup();break;
     case 'clearSearch':search='';{const field=$<HTMLInputElement>('#searchInput');if(field){field.value='';field.focus();}}render();break;
-    case 'dismissToast':{const root=$('#toastRoot');if(root)root.innerHTML='';break;}
+    case 'undo':applyUndo();break;
+    case 'dismissToast':clearToast();break;
   }
 }
 
@@ -390,7 +430,7 @@ app.addEventListener('click',event=>{
   if(button){
     const action=button.getAttribute('data-action')??'';
     if(['toggleLabel','checkItem','toggleListFromSettings'].includes(action) && button.matches('input'))return;
-    if(action==='backdrop')return;
+    if(action==='backdrop'){if(dialog==='confirm'&&event.target===button)finishConfirm(false);return;}
     execute(action,button);
   }
 });
@@ -453,6 +493,11 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('keydown',event=>{
   const focused=event.target as HTMLElement;
+  if(dialog==='confirm'){
+    const controls=[...document.querySelectorAll<HTMLElement>('#dialogRoot dialog button:not([disabled])')];
+    if(event.key==='Escape'){event.preventDefault();finishConfirm(false);return;}
+    if(event.key==='Tab'&&controls.length){event.preventDefault();const index=controls.indexOf(focused);controls[index<0?(event.shiftKey?controls.length-1:0):(index+(event.shiftKey?-1:1)+controls.length)%controls.length]?.focus();return;}
+  }
   const typing=['INPUT','TEXTAREA'].includes(focused?.tagName) || focused?.isContentEditable;
   if(event.key==='Escape'){
     if(popup.kind){closePopup();return;}

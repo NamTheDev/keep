@@ -22,7 +22,7 @@ function validNote(x:unknown,id:string):x is Note{
   return Object.keys(x).every(k=>keys.includes(k))&&x.items.every(i=>Object.keys(i).every(k=>['id','text','checked'].includes(k)));
 }
 function validMutation(x:unknown):x is Mutation{
-  return object(x)&&identifier(x.operationId)&&identifier(x.noteId)&&typeof x.baseRevision==='number'&&Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=0&&(x.value===null||validNote(x.value,x.noteId))&&Object.keys(x).every(k=>['operationId','noteId','baseRevision','value'].includes(k));
+  return object(x)&&identifier(x.operationId)&&identifier(x.noteId)&&typeof x.baseRevision==='number'&&Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=0&&(x.value===null||validNote(x.value,x.noteId))&&(x.undoOf===undefined||(identifier(x.undoOf)&&x.undoOf!==x.operationId&&x.value===null&&x.baseRevision===0))&&Object.keys(x).every(k=>['operationId','noteId','baseRevision','value','undoOf'].includes(k));
 }
 export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''){
   if(!origin||!Number.isSafeInteger(maxWorkspaces)||maxWorkspaces<1||maxWorkspaces>100)throw Error('Invalid cloud configuration');
@@ -100,7 +100,7 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''
           if(x.type!=='auth'||typeof x.session!=='string'||x.session.length>100){ws.close(4001,'Authentication required');return;}
           const p=db.authenticate(x.session);if(!p){ws.close(4001,'Access revoked');return;}
           if([...sockets].filter(w=>w.data.principal?.deviceId===p.deviceId).length>=3){ws.close(1013,'Device connection limit');return;}
-          ws.data.secret=x.session;ws.data.principal=p;send(ws,{type:'ready'});return;
+          ws.data.secret=x.session;ws.data.principal=p;send(ws,{type:'ready',targetedUndo:true});return;
         }
         const p=db.authenticate(ws.data.secret);if(!p){ws.close(4001,'Access revoked');return;}
         if(x.type==='ping'){send(ws,{type:'pong'});return;}

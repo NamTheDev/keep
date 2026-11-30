@@ -8,9 +8,10 @@ const KEY='keep-cloud-test-v1',META='__keep_labels__',MAX=256*1024;
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 type Queue=PendingMutation & {wire?:Mutation};
 type Identity={workspaceId:string;deviceId:string;owner:boolean;recoveryKey?:string;session?:string};
-type State={identity:Identity;cursor:number;confirmed:RevisionedNote[];pending:Queue[];conflicts:Conflict[];list:boolean;collapsed:boolean};
+type UndoPending={operationId:string;noteId:string;undoOf:string};
+type State={undoPending?:UndoPending;identity:Identity;cursor:number;confirmed:RevisionedNote[];pending:Queue[];conflicts:Conflict[];list:boolean;collapsed:boolean};
 type Snapshot={workspaceRevision:number;notes:RevisionedNote[]};
-type Frame=ServerMessage|{type:'ready'|'resumed'|'resync'|'pong'};
+type Frame=ServerMessage|{type:'ready';targetedUndo?:boolean}|{type:'resumed'|'resync'|'pong'};
 const metadata=(labels:string[]):Note=>({...blankNote(),id:META,labels,createdAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
 const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='sync'?'primary btn-solid theme-primary' :action==='takedown'?'btn-outline theme-secondary fg-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
 export class CloudSync{
@@ -18,6 +19,7 @@ export class CloudSync{
   private socket:WebSocket|null=null;
   private writer=false;
   private ready=false;
+  private targetedUndo=false;
   private status='Local only';
   private inFlight:string|null=null;
   private timer:number|undefined;
@@ -32,6 +34,15 @@ export class CloudSync{
     this.reload();
   }
   get active(){return !!this.state;}
+  get workspaceId(){return this.state?.identity.workspaceId;}
+  get canUndo(){return this.writer&&this.ready&&this.targetedUndo&&!this.state?.undoPending;}
+  lastOperation(noteId:string){return this.state?.pending.filter(p=>p.noteId===noteId).at(-1)?.operationId;}
+  requestUndo(noteId:string,undoOf:string,workspaceId:string):boolean{
+    if(!this.state||this.state.identity.workspaceId!==workspaceId||!this.canUndo){this.notice('Undo unavailable; use Restore or archive controls.',true);return false;}
+    const s=structuredClone(this.state);s.undoPending={operationId:crypto.randomUUID(),noteId,undoOf};
+    if(!this.save(s))return false;
+    this.notice('Undo pending…');this.flush();return true;
+  }
   get statusText(){return this.active?this.status:'Local only';}
   private reload(){
     try{const raw=localStorage.getItem(KEY);this.state=raw?JSON.parse(raw) as State:null;}
@@ -91,7 +102,7 @@ export class CloudSync{
     return result as T;
   }
   private stop(){
-    this.epoch++;this.ready=false;this.inFlight=null;clearTimeout(this.timer);this.timer=undefined;clearInterval(this.heartbeat);
+    this.epoch++;this.ready=false;this.targetedUndo=false;this.inFlight=null;clearTimeout(this.timer);this.timer=undefined;clearInterval(this.heartbeat);
     const socket=this.socket;this.socket=null;if(socket)socket.close();
   }
   private schedule(){
@@ -122,7 +133,7 @@ export class CloudSync{
   }
   private async receive(frame:Frame,ws:WebSocket){
     if(!this.state)return;
-    if(frame.type==='ready'){ws.send(JSON.stringify({type:'resume',version:SYNC_PROTOCOL_VERSION,since:this.state.cursor} satisfies ClientMessage));return;}
+    if(frame.type==='ready'){this.targetedUndo=frame.targetedUndo===true;ws.send(JSON.stringify({type:'resume',version:SYNC_PROTOCOL_VERSION,since:this.state.cursor} satisfies ClientMessage));return;}
     if(frame.type==='resync'){
       this.ready=false;const snap=await this.api<Snapshot>('snapshot');
       if(this.socket!==ws||!this.state)return;
@@ -133,6 +144,8 @@ export class CloudSync{
     if(frame.type==='resumed'){this.ready=true;this.backoff=1000;this.status=this.state.pending.length?'Syncing…':this.state.conflicts.length?'Conflicts preserved':'Synced';this.changed();this.flush();return;}
     if(frame.type==='pong')return;
     const s=structuredClone(this.state);
+    let undoNotice:string|undefined,undoError=false;
+    if(frame.type==='ack'&&s.undoPending?.operationId===frame.operationId){delete s.undoPending;undoNotice='Undone';}
     if(frame.type==='change'||frame.type==='ack'){
       if(frame.workspaceRevision>s.cursor+1){this.ready=false;ws.close();return;}
       const prior=s.confirmed.find(n=>n.noteId===frame.note.noteId);
@@ -143,15 +156,24 @@ export class CloudSync{
       if(!s.conflicts.some(c=>c.operationId===frame.conflict.operationId))s.conflicts.push(frame.conflict);
       s.pending=s.pending.filter(p=>p.operationId!==frame.conflict.operationId);this.inFlight=null;
       this.notice('A conflicting edit was preserved in Cloud Sync settings.');
+    }else if(frame.type==='error'&&s.undoPending?.operationId===frame.operationId){
+      delete s.undoPending;this.inFlight=null;undoError=true;
+      undoNotice=frame.code==='undo-missing-note'?'Note no longer exists.':frame.code==='undo-changed'?'Note changed elsewhere; cannot undo.':frame.code==='undo-original-unavailable'?'Original change was not applied or was already undone.':'Undo could not be applied.';
     }else if(frame.type==='error'){
       this.ready=false;this.inFlight=null;this.status='Sync blocked: '+frame.code;this.changed();return;
     }else return;
     if(!this.save(s)){ws.close();return;}
-    this.status=s.pending.length?'Syncing…':s.conflicts.length?'Conflicts preserved':'Synced';this.changed();this.flush();
+    this.status=s.pending.length||s.undoPending?'Syncing…':s.conflicts.length?'Conflicts preserved':'Synced';this.changed();if(undoNotice)this.notice(undoNotice,undoError);this.flush();
   }
   private flush(){
     if(!this.writer||!this.ready||!this.socket||this.socket.readyState!==WebSocket.OPEN||!this.state||this.inFlight)return;
-    const s=structuredClone(this.state),p=s.pending[0];if(!p)return;
+    const s=structuredClone(this.state),p=s.pending[0];
+    if(!p){
+      const u=s.undoPending;if(!u)return;
+      if(!this.targetedUndo){delete s.undoPending;if(this.save(s))this.notice('Undo unavailable; use Restore or archive controls.',true);return;}
+      const mutation:Mutation={operationId:u.operationId,noteId:u.noteId,baseRevision:0,value:null,undoOf:u.undoOf};
+      this.inFlight=u.operationId;this.socket.send(JSON.stringify({type:'mutate',mutation}));return;
+    }
     if(!p.wire){
       const confirmed=s.confirmed.find(n=>n.noteId===p.noteId),remote=confirmed?.value??null;
       if(Date.now()-p.queuedAt>90*86400000||(confirmed&&confirmed.value===null&&p.value!==null)){
