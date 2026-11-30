@@ -430,7 +430,7 @@ app.addEventListener('click',event=>{
   if(button){
     const action=button.getAttribute('data-action')??'';
     if(['toggleLabel','checkItem','toggleListFromSettings'].includes(action) && button.matches('input'))return;
-    if(action==='backdrop')return;
+    if(action==='backdrop'){if(dialog==='confirm'&&event.target===button)finishConfirm(false);return;}
     execute(action,button);
   }
 });
@@ -496,7 +496,7 @@ document.addEventListener('keydown',event=>{
   if(dialog==='confirm'){
     const controls=[...document.querySelectorAll<HTMLElement>('#dialogRoot dialog button:not([disabled])')];
     if(event.key==='Escape'){event.preventDefault();finishConfirm(false);return;}
-    if(event.key==='Tab'&&controls.length){event.preventDefault();const index=controls.indexOf(focused);controls[(index+(event.shiftKey?-1:1)+controls.length)%controls.length]?.focus();return;}
+    if(event.key==='Tab'&&controls.length){event.preventDefault();const index=controls.indexOf(focused);controls[index<0?(event.shiftKey?controls.length-1:0):(index+(event.shiftKey?-1:1)+controls.length)%controls.length]?.focus();return;}
   }
   const typing=['INPUT','TEXTAREA'].includes(focused?.tagName) || focused?.isContentEditable;
   if(event.key==='Escape'){

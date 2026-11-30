@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 
 site=Path("/tmp/keep-rollback-site")
 prior=Path("/tmp/keep-rollback-prior/dist")
-candidate=Path("dist").resolve()
+candidate=Path(os.environ.get("KEEP_MITIGATION_DIST","dist")).resolve()
 url=os.environ.get("KEEP_ROLLBACK_URL","http://127.0.0.1:8766/")
 mode=os.environ.get("KEEP_ROLLBACK_MODE","simple-http")
 stamp=int(time.time())-10

@@ -163,7 +163,7 @@ export class CloudSync{
       this.ready=false;this.inFlight=null;this.status='Sync blocked: '+frame.code;this.changed();return;
     }else return;
     if(!this.save(s)){ws.close();return;}
-    this.status=s.pending.length?'Syncing…':s.conflicts.length?'Conflicts preserved':'Synced';this.changed();if(undoNotice)this.notice(undoNotice,undoError);this.flush();
+    this.status=s.pending.length||s.undoPending?'Syncing…':s.conflicts.length?'Conflicts preserved':'Synced';this.changed();if(undoNotice)this.notice(undoNotice,undoError);this.flush();
   }
   private flush(){
     if(!this.writer||!this.ready||!this.socket||this.socket.readyState!==WebSocket.OPEN||!this.state||this.inFlight)return;
