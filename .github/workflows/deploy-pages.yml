@@ -16,6 +16,8 @@ jobs:
   build:
     name: Build static site
     runs-on: ubuntu-24.04
+    outputs:
+      fingerprint: ${{ steps.fingerprint.outputs.value }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: oven-sh/setup-bun@v2.2.0
@@ -38,6 +40,9 @@ jobs:
           test -s dist/favicon.svg
           grep -E 'href="\./style\.css\?v=[0-9a-f]{12}"' dist/index.html
           grep -E 'src="\./app\.js\?v=[0-9a-f]{12}"' dist/index.html
+      - name: Record expected bundle fingerprint
+        id: fingerprint
+        run: echo "value=$(sha256sum dist/app.js | cut -c1-12)" >> "$GITHUB_OUTPUT"
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5.0.0
         with:
@@ -57,3 +62,27 @@ jobs:
       - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5.0.1
+
+  spotcheck:
+    name: Production note action spot-check
+    needs: [build, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verify live Undo, duplicate and deletion confirmation
+        env:
+          KEEP_EXPECTED_FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          python tests/production_note_actions.py
+      - name: Upload production spot-check evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: keep-production-note-actions
+          path: test-results/production/
