@@ -107,6 +107,7 @@ jobs:
             if curl --fail --silent http://127.0.0.1:8766/ >/dev/null; then break; fi
             sleep 1
           done
+          python tests/cache_diagnosis.py | tee test-results/cache-diagnosis.log
           python tests/rollback_drill.py
       - name: Upload screenshots and diagnostics
         if: always()
