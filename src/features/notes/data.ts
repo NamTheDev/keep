@@ -47,22 +47,7 @@ export const blankNote = (checklist = false): Note => ({
   items: checklist ? [{id:id(),text:'',checked:false}] : [],
   color:'#ffffff',pinned:false,archived:false,trashed:false,labels:[],reminder:null,createdAt:now(),updatedAt:now()
 });
-const sample = (title: string, body: string, opts: Partial<Note> = {}): Note => ({...blankNote(),title,body,...opts});
-export function seed(): AppData {
-  const time = Date.now();
-  const recent = (days: number): string => new Date(time - days * 86400000).toISOString();
-  return {
-    notes: [
-      sample('Welcome to keep!', 'Your thoughts, saved the old-fashioned way.\n\nClick a note to edit it, or use the toolbar to create something new. Everything is saved in this browser.', {pinned:true,color:'#fff2b3',labels:['Personal'],createdAt:recent(4),updatedAt:recent(0)}),
-      sample('Ideas for the week', '✳ Sketch a new concept\n✳ Organize reference images\n✳ Make time to experiment\n\nGood ideas start somewhere.', {pinned:true,color:'#d7e8ff',labels:['Ideas'],createdAt:recent(3),updatedAt:recent(1)}),
-      sample('Things to do', '', {checklist:true,items:[{id:id(),text:'Review project notes',checked:true},{id:id(),text:'Finish the moodboard',checked:false},{id:id(),text:'Send the final draft',checked:false},{id:id(),text:'Back up important files',checked:false}],color:'#d7edcd',labels:['Work'],createdAt:recent(2),updatedAt:recent(1)}),
-      sample('Small reminder', 'Not everything needs to be urgent. Make room for a little quiet between things.',{color:'#e6d9ff',createdAt:recent(5),updatedAt:recent(2)}),
-      sample('Favorite color combinations', 'Teal + navy + warm gray\nDusty lilac + soft cream\nForest green + paper white',{color:'#ffd8c9',labels:['Ideas'],createdAt:recent(7),updatedAt:recent(3)}),
-      sample('A note to future me', 'Keep making things. Keep asking questions. Save the interesting bits.',{color:'#ffffff',createdAt:recent(7),updatedAt:recent(4)})
-    ],
-    labels:['Personal','Work','Ideas'],list:false,collapsed:false
-  };
-}
+const emptyData = (): AppData => ({notes:[],labels:[],list:false,collapsed:false});
 function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string,unknown> : {};
 }
@@ -85,12 +70,12 @@ export function normalizeNote(value: unknown): Note {
 export function load(): AppData {
   try {
     const stored = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_KEY);
-    if (!stored) return seed();
+    if (!stored) return emptyData();
     const raw = obj(JSON.parse(stored));
     return {
       notes:Array.isArray(raw.notes) ? raw.notes.slice(0,5000).map(normalizeNote) : [],
       labels:Array.isArray(raw.labels) ? raw.labels.filter((x:unknown)=>typeof x==='string').slice(0,200).map((x:string)=>x.slice(0,120)) : [],
       list: !!(raw.list ?? raw.listView),collapsed:!!raw.collapsed
     };
-  } catch {return seed();}
+  } catch {return emptyData();}
 }

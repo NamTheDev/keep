@@ -41,7 +41,19 @@ with sync_playwright() as p:
     assert page.locator('link[href="./bootstrap.min.css"]').count() == 1
     assert page.locator('link[href^="./config.css"]').count() == 1
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#b4befe'
-    assert page.locator('.note-window').count() > 0
+    expect(page.locator('.note-window')).to_have_count(0)
+    expect(page.get_by_text('An empty and depressing workspace...',exact=True)).to_be_visible()
+    assert page.locator('[data-action="reset"]').count()==0
+    assert page.get_by_text('Restore samples',exact=True).count()==0
+    # Create explicit test data; production no longer provides sample notes.
+    page.locator('#quickNoteText').fill('Visual fixture')
+    page.locator('[data-action="saveQuickNote"]').click()
+    expect(page.locator('.note-window')).to_have_count(1)
+    assert page.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1')).labels.length")==0
+    footer=page.locator('.note-window .note-foot')
+    assert footer.locator('button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==[
+        'Edit note','Change color','Add reminder','Edit labels','Archive','Make a copy','Move to Recycle Bin']
+    assert page.locator('[data-kind="more"]').count()==0
     assert page.locator('.material-symbols-rounded').count() > 12
     assert page.locator('#navRoot .ui-icon').first.evaluate('(e)=>e.textContent.trim().length>0')
     assert page.locator('.toolbar, .menu-bar').count() == 0
@@ -194,11 +206,19 @@ with sync_playwright() as p:
     page.locator('[data-view="notes"]').first.click()
     # delete and restore
     card=page.locator('.note-window').filter(has_text='QA Note 98')
-    card.locator('[data-kind="more"]').click()
-    page.locator('.popup-item[data-action="delete"]').click()
+    original_id=card.get_attribute('data-note')
+    card.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
+    expect(card).to_have_count(0)
+    expect(page.locator('#toastRoot')).to_contain_text('Moved to Recycle Bin')
+    page.locator('[data-action="undo"]').click()
+    expect(card).to_have_count(1)
+    assert card.get_attribute('data-note')==original_id
+    card.locator('[data-action="delete"]').click()
     page.locator('[data-view="trash"]').first.click()
-    assert page.locator('.note-window').filter(has_text='QA Note 98').count()==1
-    page.locator('.note-window').filter(has_text='QA Note 98').locator('[data-action="restore"]').click()
+    expect(card).to_have_count(1)
+    assert card.locator('.note-foot button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==['Restore','Delete permanently']
+    card.locator('[data-action="restore"]').click()
+    expect(card).to_have_count(0)
     # Export is a sidebar action, not a toolbar or settings-dialog duplicate.
     with page.expect_download() as d:
         page.locator('summary',has_text='Data & help').click()
@@ -216,9 +236,18 @@ with sync_playwright() as p:
     page.locator('[data-view="notes"]').first.click()
     # duplicate, then remove duplicate
     checklist=page.locator('.note-window').filter(has_text='QA List 98')
-    checklist.locator('[data-kind="more"]').click()
-    page.locator('.popup-item[data-action="duplicate"]').click()
-    assert page.locator('.note-window').filter(has_text='QA List 98').count()==2
+    checklist_id=checklist.get_attribute('data-note')
+    checklist.get_by_role('button',name='Make a copy',exact=True).click()
+    expect(page.locator('.note-window').filter(has_text='QA List 98')).to_have_count(2)
+    copied=page.evaluate("""(id)=>{
+      const notes=JSON.parse(localStorage.getItem('notekeep98-v1')).notes;
+      const original=notes.find(n=>n.id===id),copy=notes.find(n=>n.title===original.title&&n.id!==id);
+      return !!copy&&copy.checklist===original.checklist&&!copy.pinned&&
+        copy.reminder===original.reminder&&copy.items.length===original.items.length&&
+        copy.items.every((item,i)=>item.id!==original.items[i].id&&item.text===original.items[i].text&&item.checked===original.items[i].checked);
+    }""",checklist_id)
+    assert copied, 'Copy must preserve checklist content and create independent IDs'
+    assert page.locator('[data-kind="more"]').count()==0
     # editor pin and change note type
     checklist=page.locator('.note-window').filter(has_text='QA List 98').first
     checklist.locator('[data-action="editNote"]').first.click()
@@ -272,6 +301,21 @@ with sync_playwright() as p:
     mobile.locator('[data-action="cancelQuickNote"]').click()
     assert mobile_quick.input_value()==''
     assert mobile.locator('#quickActions').is_hidden()
+    mobile_quick.fill('Mobile card fixture')
+    mobile.locator('[data-action="saveQuickNote"]').click()
+    for width in (390,320):
+        mobile.set_viewport_size({'width':width,'height':844})
+        mobile_card=mobile.locator('.note-window').filter(has_text='Mobile card fixture')
+        expect(mobile_card.get_by_role('button',name='Make a copy',exact=True)).to_be_visible()
+        expect(mobile_card.get_by_role('button',name='Move to Recycle Bin',exact=True)).to_be_visible()
+        assert mobile_card.evaluate("""(card)=>{
+          const bounds=card.getBoundingClientRect();
+          return [...card.querySelectorAll('.note-foot button')].every(b=>{
+            const r=b.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;
+          });
+        }""")
+        assert mobile.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    mobile.set_viewport_size({'width':390,'height':844})
     mobile.screenshot(path=str(results/'mobile.png'),full_page=True)
     print('mobile horizontal overflow:',mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth'))
     print('errors',errors)
@@ -281,16 +325,22 @@ with sync_playwright() as p:
     blocked=browser.new_page(viewport={'width':1280,'height':800})
     blocked.add_init_script("""(() => {
       const original = Storage.prototype.setItem;
+      if (!localStorage.getItem('notekeep98-v1')) {
+        original.call(localStorage,'notekeep98-v1',JSON.stringify({notes:[{
+          id:'existing-note-fixture',title:'Existing pinned note',body:'Stored before quota failure',
+          pinned:true,createdAt:'2026-11-30T00:00:00Z',updatedAt:'2026-11-30T00:00:00Z'
+        }],labels:[],list:false,collapsed:false}));
+      }
       Storage.prototype.setItem = function(key, value) {
         if (key === 'notekeep98-v1') throw new DOMException('Storage quota exceeded', 'QuotaExceededError');
         return original.call(this, key, value);
       };
     })();""")
     blocked.goto(base_url, wait_until='load')
-    seed_card=blocked.locator('.note-window').filter(has_text='Welcome to keep!')
-    assert seed_card.locator('.pinned').count()==1
-    seed_card.locator('[data-action="pin"]').click()
-    assert seed_card.locator('.pinned').count()==1, "Failed storage write modified an existing note"
+    existing_card=blocked.locator('.note-window').filter(has_text='Existing pinned note')
+    assert existing_card.locator('.pinned').count()==1
+    existing_card.locator('[data-action="pin"]').click()
+    assert existing_card.locator('.pinned').count()==1, "Failed storage write modified an existing note"
     blocked.locator('#navRoot [data-action="newNote"]').click()
     blocked.locator('#editTitle').fill('Must Not Claim Saved')
     blocked.locator('#editBody').fill('Keep the draft visible')

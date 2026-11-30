@@ -1,4 +1,4 @@
-import {blankNote, COLORS, id, load, normalizeNote, seed, STORAGE_KEY, type AppData, type Note} from './features/notes/data';
+import {blankNote, COLORS, id, load, normalizeNote, STORAGE_KEY, type AppData, type Note} from './features/notes/data';
 import {selectNotes, type View} from './features/notes/selectors';
 import {noteHTML as renderNoteCard} from './features/notes/note-card';
 import {html,now} from './utils/format';
@@ -10,7 +10,7 @@ import {CloudSync} from './features/sync/client';
 import {mergeNote} from './features/sync/merge';
 
 type Dialog = 'editor' | 'reminder' | 'labels' | 'settings' | 'about' | 'confirm' | null;
-type PopupKind = 'color' | 'labels' | 'more' | null;
+type PopupKind = 'color' | 'labels' | null;
 interface PopupState { kind: PopupKind; target: string | null; anchor: HTMLElement | null; }
 
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
@@ -121,7 +121,6 @@ function renderNav():void {
   </nav><details class="nav-disclosure"><summary class="btn btn-outline theme-secondary rounded-5">Data &amp; help</summary><nav class="nav d-flex flex-wrap gap-2 mt-2" aria-label="Data and help">
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="import">${icon('upload')}<span>Import notes</span></button>
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="export">${icon('download')}<span>Export backup</span></button>
-    <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="reset">${icon('restore')}<span>Restore samples</span></button>
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="about">${icon('info')}<span>About</span></button>
   </nav></details>`;
 }
@@ -282,7 +281,6 @@ function renderDialog():void {
 }
 function confirm(title:string,message:string,action:()=>void):void {confirmTitle=title;confirmMessage=message;confirmAction=action;dialog='confirm';closePopup();renderDialog();}
 function closePopup():void {popup={kind:null,target:null,anchor:null};const root=$('#popupRoot');if(root)root.innerHTML='';}
-function popupItem(action:string,name:string,glyph:string,extra=''):string{return `<button class="popup-item menu-item" data-action="${action}" ${extra}>${icon(glyph)}<span>${html(name)}</span></button>`;}
 function openPopup(kind:PopupKind,target:string|null,anchor:HTMLElement):void {
   if(popup.kind===kind && popup.target===target){closePopup();return;}
   if(dialog==='editor')syncDraft();
@@ -295,7 +293,6 @@ function renderPopup():void {
   let body='';
   if (kind==='color' && target){body=`<div class="popup-title menu-header">Background color</div><div class="palette-grid d-grid gap-3">${COLORS.map(c=>`<button class="swatch ${target.color===c.value?'selected':''} rounded-pill" title="${html(c.name)}" aria-label="${html(c.name)}" style="background:${c.value}" data-action="chooseColor" data-value="${c.value}"></button>`).join('')}</div>`;}
   else if(kind==='labels' && target){body=`<div class="popup-title menu-header">Add / remove labels</div>${data.labels.map(l=>`<label class="popup-check-label d-flex align-items-center gap-3 p-3"><input type="checkbox" data-action="toggleLabel" data-value="${html(l)}" ${target.labels.includes(l)?'checked':''} class="check">${html(l)}</label>`).join('')}${data.labels.length?'':'<p class="py-2 px-3">No labels yet.</p>'}<div class="popup-label-actions p-3"><button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="manageLabels">Edit labels...</button></div>`;}
-  else if(kind==='more'&&target){body=`${popupItem('duplicate','Make a copy','copy')}${popupItem('archive',target.archived?'Unarchive':'Archive',target.archived?'restore':'archive',`data-id="${html(target.id)}"`)}<div class="popup-divider menu-divider border-top my-2"></div>${popupItem('delete','Move to Recycle Bin','trash',`data-id="${html(target.id)}"`)}`;}
   else return;
   root.innerHTML=`<div class="popup menu show" role="menu" id="activePopup">${body}</div>`;
   const el=$<HTMLElement>('.popup',root);
@@ -380,12 +377,10 @@ function execute(action:string,button:HTMLElement):void {
     case 'emptyTrash':confirm('Empty Recycle Bin?','All notes in the Recycle Bin will be permanently deleted. This cannot be undone.',()=>{if(!mutate(()=>data.notes=data.notes.filter(n=>!n.trashed)))return;
       dialog=null;renderDialog();notify('Recycle Bin emptied');});break;
     case 'duplicate':{
-      const n=getNote(popup.target??'');if(n){const copy=structuredClone(n);copy.id=id();copy.createdAt=now();copy.updatedAt=now();copy.pinned=false;copy.items=copy.items.map(i=>({...i,id:id()}));if(mutate(()=>data.notes.unshift(copy)))notify('Note duplicated');}closePopup();break;
+      const n=getNote(noteId);if(n&&!n.trashed){const copy=structuredClone(n);copy.id=id();copy.createdAt=now();copy.updatedAt=now();copy.pinned=false;copy.items=copy.items.map(i=>({...i,id:id()}));if(mutate(()=>data.notes.unshift(copy)))notify('Note duplicated');}closePopup();break;
     }
     case 'export':closePopup();exportData();break;
     case 'import':closePopup();$<HTMLInputElement>('#importInput')?.click();break;
-    case 'reset':confirm('Restore sample notes?','This replaces all your notes and labels with the sample set. Export a JSON backup first if you want to keep your notes.',()=>{if(!mutate(()=>{data=seed();}))return;
-      dialog=null;view='notes';search='';const field=$<HTMLInputElement>('#searchInput');if(field)field.value='';renderDialog();render();notify('Sample notes restored');});break;
     case 'confirm':{const fn=confirmAction;confirmAction=null;dialog=null;renderDialog();fn?.();break;}
     case 'toggleView':mutate(()=>{data.list=!data.list;});closePopup();break;
     case 'clearSearch':search='';{const field=$<HTMLInputElement>('#searchInput');if(field){field.value='';field.focus();}}render();break;
