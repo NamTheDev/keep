@@ -395,13 +395,16 @@ with sync_playwright() as p:
     undo_blocked.close()
     # Valid existing sample-origin notes, edited samples, labels and mixed states survive launch.
     preserved=browser.new_page()
-    preserved.add_init_script("""()=>{if(localStorage.getItem('notekeep98-v1'))return;
+    preserved.add_init_script("""(()=>{if(localStorage.getItem('notekeep98-v1'))return;
       const stamp='2026-01-01T00:00:00.000Z',base={body:'Original content',checklist:false,items:[],color:'#ffffff',pinned:false,archived:false,trashed:false,labels:['Work'],reminder:null,createdAt:stamp,updatedAt:stamp};
       const data={notes:[{...base,id:'sample-1',title:'Welcome to keep!',pinned:true},{...base,id:'sample-2',title:'Edited sample',body:'User changed this',archived:true},{...base,id:'custom-1',title:'Custom note',labels:['Personal']}],labels:['Work','Personal'],list:false,collapsed:false};
       localStorage.setItem('notekeep98-v1',JSON.stringify(data));window.__fixture=JSON.stringify(data);
-    }""")
+    })();""")
     preserved.goto(base_url)
-    assert preserved.evaluate("localStorage.getItem('notekeep98-v1')===window.__fixture")
+    assert preserved.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1'))")==preserved.evaluate("JSON.parse(window.__fixture)")
+    original_data=preserved.evaluate("JSON.parse(window.__fixture)")
+    preserved.reload()
+    assert preserved.evaluate("JSON.parse(localStorage.getItem('notekeep98-v1'))")==original_data
     expect(preserved.get_by_text('Welcome to keep!',exact=True)).to_be_visible()
     preserved.locator('[data-view="archive"]').first.click()
     expect(preserved.get_by_text('Edited sample',exact=True)).to_be_visible()
