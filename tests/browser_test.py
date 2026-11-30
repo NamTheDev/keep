@@ -358,7 +358,9 @@ with sync_playwright() as p:
         assert mobile.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         tools=mobile_card.locator('.note-foot button')
         assert tools.count()==7
-        tools.first.focus()
+        # Enter the toolbar using a real keyboard transition (not pointer-mode programmatic focus).
+        mobile_card.locator('[data-action="pin"]').focus()
+        mobile.keyboard.press('Tab')
         for index in range(7):
             expect(tools.nth(index)).to_be_focused()
             assert tools.nth(index).evaluate("(e)=>getComputedStyle(e).outlineStyle !== 'none'")
