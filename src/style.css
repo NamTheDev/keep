@@ -99,3 +99,6 @@ html,body,#app{height:100%;min-width:320px}
 #navRoot .nav-count{font-size:var(--font-size-small)}
 .nav-disclosure[open]{flex-basis:100%}
 @media(max-width:600px){#storageNotice{display:none}}
+
+.note-foot [data-action="delete"]{margin-inline-start:8px}
+.note-foot [data-action="delete"]:is(:hover,:focus-visible),.note-foot [data-action="deleteForever"]:is(:hover,:focus-visible){color:#f38ba8}

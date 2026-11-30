@@ -7,6 +7,7 @@ export interface Mutation {
   noteId:string;
   baseRevision:number;
   value:Note|null;
+  undoOf?:string;
 }
 export interface RevisionedNote {
   noteId:string;
