@@ -210,15 +210,19 @@ with sync_playwright() as p:
     card.get_by_role('button',name='Move to Recycle Bin',exact=True).click()
     expect(card).to_have_count(0)
     expect(page.locator('#toastRoot')).to_contain_text('Moved to Recycle Bin')
-    page.locator('[data-action="undo"]').click()
-    expect(card).to_have_count(1)
-    assert card.get_attribute('data-note')==original_id
-    card.locator('[data-action="delete"]').click()
+    expect(page.locator('#toastRoot')).to_contain_text('Restore it there if needed.')
+    assert page.locator('[data-action="undo"]').count()==0
     page.locator('[data-view="trash"]').first.click()
     expect(card).to_have_count(1)
     assert card.locator('.note-foot button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==['Restore','Delete permanently']
     card.locator('[data-action="restore"]').click()
     expect(card).to_have_count(0)
+    page.locator('[data-view="notes"]').first.click()
+    expect(card).to_have_count(1)
+    assert card.get_attribute('data-note')==original_id
+    page.reload()
+    expect(card).to_have_count(1)
+    assert card.get_attribute('data-note')==original_id
     # Export is a sidebar action, not a toolbar or settings-dialog duplicate.
     with page.expect_download() as d:
         page.locator('summary',has_text='Data & help').click()

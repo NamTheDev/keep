@@ -15,7 +15,7 @@ interface PopupState { kind: PopupKind; target: string | null; anchor: HTMLEleme
 
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const cloudConfig=document.querySelector<HTMLMetaElement>('meta[name="keep-cloud"]')?.content;
-const cloud:CloudSync|null=cloudConfig?new CloudSync(()=>{data=cloud?.project(load())??load();render();},(message,error)=>notify(message,false,error),cloudConfig==='enabled'?location.origin:cloudConfig):null;
+const cloud:CloudSync|null=cloudConfig?new CloudSync(()=>{data=cloud?.project(load())??load();render();},(message,error)=>notify(message,error),cloudConfig==='enabled'?location.origin:cloudConfig):null;
 let data: AppData = cloud?.project(load())??load();
 let view: View = 'notes';
 let search = '';
@@ -29,7 +29,6 @@ let reminderReturn: Dialog = null;
 let confirmAction: (()=>void) | null = null;
 let confirmTitle = '';
 let confirmMessage = '';
-let undo: Note[] | null = null;
 let toastTimer: number | undefined;
 
 // Normalize inbound ChatGPT/referral tracking without disrupting local notes.
@@ -57,23 +56,20 @@ function mutate(fn:()=>void): boolean {
     data=previous;
     view=previousView;
     render();
-    notify('Could not save to browser storage. Your change was not applied. Free up space or export a backup.',false,true);
+    notify('Could not save to browser storage. Your change was not applied. Free up space or export a backup.',true);
     return false;
   }
   render();
   return true;
 }
-function notify(message: string, allowUndo = false, error = false): void {
+function notify(message: string, error = false): void {
   if (toastTimer) window.clearTimeout(toastTimer);
   const root = $('#toastRoot'); if (!root) return;
-  root.innerHTML = `<div role="${error?'alert':'status'}" class="toast show ${error?'toast-error':''} d-flex align-items-center gap-3 p-3"><span>${html(message)}</span>${allowUndo?'<button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="undo">Undo</button>':''}<button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="dismissToast" aria-label="Dismiss message">${icon('x')}</button></div>`;
+  root.innerHTML = `<div role="${error?'alert':'status'}" class="toast show ${error?'toast-error':''} d-flex align-items-center gap-3 p-3"><span>${html(message)}</span><button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="dismissToast" aria-label="Dismiss message">${icon('x')}</button></div>`;
   toastTimer = window.setTimeout(()=>{root.innerHTML='';},error?8000:4500);
 }
-function mutationWithUndo(message: string, fn:()=>void): void {
-  const previous=structuredClone(data.notes);
-  if(!mutate(fn))return;
-  undo=previous;
-  notify(message,true);
+function mutationWithNotice(message: string, fn:()=>void): void {
+  if(mutate(fn))notify(message);
 }
 function counts(): Record<string,number> {
   return {
@@ -320,7 +316,7 @@ function exportData():void { downloadBackup(data); notify('JSON backup exported'
 function renameLabel(oldName:string):void {
   const input=$<HTMLInputElement>(`.rename-input[data-old="${CSS.escape(oldName)}"]`);
   const next=input?.value.trim();if(!next||next===oldName)return;
-  if(data.labels.some(l=>l.toLowerCase()===next.toLowerCase())){notify('A label with that name already exists',false,true);return;}
+  if(data.labels.some(l=>l.toLowerCase()===next.toLowerCase())){notify('A label with that name already exists',true);return;}
   if(!mutate(()=>{data.labels=data.labels.map(l=>l===oldName?next:l);for(const n of data.notes)n.labels=n.labels.map(l=>l===oldName?next:l);if(view===`label:${oldName}`)view=`label:${next}`;}))return;
   renderDialog();notify('Label renamed');
 }
@@ -344,7 +340,7 @@ function execute(action:string,button:HTMLElement):void {
     case 'about':dialog='about';closePopup();renderDialog();break;
     case 'addLabel':{
       const input=$<HTMLInputElement>('#newLabelInput');const name=input?.value.trim();if(!name)return;
-      if(data.labels.some(l=>l.toLowerCase()===name.toLowerCase())){notify('That label already exists',false,true);return;}
+      if(data.labels.some(l=>l.toLowerCase()===name.toLowerCase())){notify('That label already exists',true);return;}
       if(!mutate(()=>data.labels.push(name)))break;
       renderDialog();$<HTMLInputElement>('#newLabelInput')?.focus();notify('Label created');break;
     }
@@ -364,14 +360,14 @@ function execute(action:string,button:HTMLElement):void {
     case 'closeReminder':closeReminder();break;
     case 'saveReminder':{
       const d=$<HTMLInputElement>('#reminderDate')?.value;const t=$<HTMLInputElement>('#reminderTime')?.value;
-      if(!d||!t){notify('Choose a date and time',false,true);break;}
-      const stamp=new Date(`${d}T${t}`);if(Number.isNaN(stamp.getTime())){notify('Invalid reminder date',false,true);break;}
+      if(!d||!t){notify('Choose a date and time',true);break;}
+      const stamp=new Date(`${d}T${t}`);if(Number.isNaN(stamp.getTime())){notify('Invalid reminder date',true);break;}
       setReminder(stamp.toISOString());break;
     }
     case 'removeReminder':setReminder(null);break;
-    case 'archive':mutationWithUndo('Note moved',()=>{const n=getNote(noteId);if(n){n.archived=!n.archived;n.updatedAt=now();}});closePopup();break;
-    case 'delete':mutationWithUndo('Moved to Recycle Bin',()=>{const n=getNote(noteId);if(n){n.trashed=true;n.archived=false;n.updatedAt=now();}});closePopup();break;
-    case 'restore':mutationWithUndo('Note restored',()=>{const n=getNote(noteId);if(n){n.trashed=false;n.updatedAt=now();}});break;
+    case 'archive':mutationWithNotice('Note moved',()=>{const n=getNote(noteId);if(n){n.archived=!n.archived;n.updatedAt=now();}});closePopup();break;
+    case 'delete':mutationWithNotice('Moved to Recycle Bin. Restore it there if needed.',()=>{const n=getNote(noteId);if(n){n.trashed=true;n.archived=false;n.updatedAt=now();}});closePopup();break;
+    case 'restore':mutationWithNotice('Note restored',()=>{const n=getNote(noteId);if(n){n.trashed=false;n.updatedAt=now();}});break;
     case 'deleteForever':confirm('Delete permanently?','This note will be removed permanently. This action cannot be undone.',()=>{if(!mutate(()=>data.notes=data.notes.filter(n=>n.id!==noteId)))return;
       dialog=null;renderDialog();notify('Note deleted permanently');});break;
     case 'emptyTrash':confirm('Empty Recycle Bin?','All notes in the Recycle Bin will be permanently deleted. This cannot be undone.',()=>{if(!mutate(()=>data.notes=data.notes.filter(n=>!n.trashed)))return;
@@ -385,7 +381,6 @@ function execute(action:string,button:HTMLElement):void {
     case 'toggleView':mutate(()=>{data.list=!data.list;});closePopup();break;
     case 'clearSearch':search='';{const field=$<HTMLInputElement>('#searchInput');if(field){field.value='';field.focus();}}render();break;
     case 'dismissToast':{const root=$('#toastRoot');if(root)root.innerHTML='';break;}
-    case 'undo':if(undo){const snapshot=structuredClone(undo);if(mutate(()=>{data.notes=snapshot;})){undo=null;notify('Undone');}}break;
   }
 }
 
@@ -489,7 +484,7 @@ if(importInput)importInput.addEventListener('change',async()=>{
     if(mutate(()=>{data.notes.unshift(...incoming);data.labels=Array.from(new Set([...data.labels,...labels,...incoming.flatMap(n=>n.labels)])).slice(0,200);})){
       dialog=null;renderDialog();notify(`${incoming.length} notes imported`);
     }
-  }catch{notify('Invalid JSON notes backup',false,true);}
+  }catch{notify('Invalid JSON notes backup',true);}
   importInput.value='';
 });
 render();
