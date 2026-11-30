@@ -108,7 +108,15 @@ jobs:
             sleep 1
           done
           python tests/cache_diagnosis.py | tee test-results/cache-diagnosis.log
-          python tests/rollback_drill.py
+          python tests/rollback_drill.py | tee test-results/rollback-simple-http.log
+          python tests/pages_cache_model.py > test-results/pages-cache-model-http.log 2>&1 &
+          MODEL_PID=$!
+          trap 'kill "$PID" "$MODEL_PID" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8767/ >/dev/null; then break; fi
+            sleep 1
+          done
+          KEEP_ROLLBACK_URL=http://127.0.0.1:8767/ KEEP_ROLLBACK_MODE=pages-header-model python tests/rollback_drill.py | tee test-results/rollback-pages-header-model.log
       - name: Upload screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
