@@ -1,0 +1,57 @@
+name: Phase 1 production delivery verification
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'hotfix/disable-snapshot-undo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install browser
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Establish pre-deployment browser context
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/keep-phase1
+          python -u tests/phase1_production_verify.py > /tmp/keep-phase1/process.log 2>&1 &
+          for i in {1..120}; do
+            if test -f /tmp/keep-phase1/ready; then cat /tmp/keep-phase1/trace.jsonl; exit 0; fi
+            if test -f /tmp/keep-phase1/finished; then cat /tmp/keep-phase1/process.log; exit 1; fi
+            sleep 1
+          done
+          cat /tmp/keep-phase1/process.log
+          exit 1
+      - name: Observe deployment and verify after cache window
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in {1..1600}; do
+            if test -f /tmp/keep-phase1/finished; then
+              cat /tmp/keep-phase1/process.log
+              test ! -f /tmp/keep-phase1/failed
+              grep -q VERIFICATION_PASSED /tmp/keep-phase1/trace.jsonl
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/keep-phase1/process.log
+          exit 1
+      - name: Upload production verification evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phase1-production-evidence
+          path: /tmp/keep-phase1/
