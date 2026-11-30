@@ -330,7 +330,7 @@ function renameLabel(oldName:string):void {
 function execute(action:string,button:HTMLElement):void {
   const noteId=button.getAttribute('data-id')??'';
   const value=button.getAttribute('data-value')??'';
-  if(action.startsWith('cloud:')&&cloud){void cloud.action(action.slice(6),noteId,data).then(()=>{if(dialog==='settings')renderDialog();});return;}
+  if(action.startsWith('cloud:')&&cloud){void cloud.action(action.slice(6),data).then(()=>{if(dialog==='settings')renderDialog();});return;}
   switch(action){
     case 'popup':openPopup(button.getAttribute('data-kind') as PopupKind,noteId,button);break;
     case 'view':setView(button.getAttribute('data-view') as View || 'notes');break;
@@ -343,7 +343,7 @@ function execute(action:string,button:HTMLElement):void {
     case 'cancelEditor':closeEditor();break;
     case 'closeDialog':dialog=null;closePopup();renderDialog();break;
     case 'manageLabels':dialog='labels';closePopup();renderDialog();break;
-    case 'settings':dialog='settings';closePopup();renderDialog();if(cloud?.active)void cloud.refreshDevices().then(()=>{if(dialog==='settings')renderDialog();});break;
+    case 'settings':dialog='settings';closePopup();renderDialog();break;
     case 'about':dialog='about';closePopup();renderDialog();break;
     case 'addLabel':{
       const input=$<HTMLInputElement>('#newLabelInput');const name=input?.value.trim();if(!name)return;

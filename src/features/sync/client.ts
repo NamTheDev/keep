@@ -9,12 +9,10 @@ const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 type Queue=PendingMutation & {wire?:Mutation};
 type Identity={workspaceId:string;deviceId:string;owner:boolean;recoveryKey?:string;session?:string};
 type State={identity:Identity;cursor:number;confirmed:RevisionedNote[];pending:Queue[];conflicts:Conflict[];list:boolean;collapsed:boolean};
-type Device={id:string;owner:number;last_seen:number|null};
-type Grant={id:string;created_at:number};
 type Snapshot={workspaceRevision:number;notes:RevisionedNote[]};
 type Frame=ServerMessage|{type:'ready'|'resumed'|'resync'|'pong'};
 const metadata=(labels:string[]):Note=>({...blankNote(),id:META,labels,createdAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
-const button=(action:string,label:string,extra='')=>`<button class="chrome-btn ${action==='create'?'primary btn-solid theme-primary':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}" ${extra}>${html(label)}</button>`;
+const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='sync'?'primary btn-solid theme-primary':'btn-outline theme-secondary fg-danger'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
 export class CloudSync{
   private state:State|null=null;
   private socket:WebSocket|null=null;
@@ -25,9 +23,8 @@ export class CloudSync{
   private timer:number|undefined;
   private heartbeat:number|undefined;
   private backoff=1000;
-  private secretDisplay='';
-  private devices:Device[]=[];
-  private grants:Grant[]=[];
+  private recoveryKey='';
+  private syncCode='';
   private busy=false;
   private epoch=0;
   private session='';
@@ -181,72 +178,74 @@ export class CloudSync{
     const safeIdentity={workspaceId:identity.workspaceId,deviceId:identity.deviceId,owner:identity.owner};
     const next:State={identity:safeIdentity,cursor:snapshot.workspaceRevision,confirmed:snapshot.notes,pending:[],conflicts:[],list:local.list,collapsed:local.collapsed};
     if(!this.save(next))throw Error('Cannot save workspace locally');
-    if(recovery)this.secretDisplay='Recovery key (save now): '+recovery;
+    this.recoveryKey=recovery??'';this.syncCode='';
     if(upload&&!this.capture({notes:[],labels:[],list:local.list,collapsed:local.collapsed},local))this.notice('Workspace created; original local notes remain available. Import a backup to upload.');
-    this.changed();void this.connect();await this.refreshDevices();
-  }
-  async refreshDevices(){
-    if(!this.state?.identity.owner)return;
-    try{const r=await this.api<{devices:Device[];grants:Grant[]}>('devices');this.devices=r.devices;this.grants=r.grants;}
-    catch{this.devices=[];this.grants=[];}
+    this.changed();void this.connect();
   }
   settings():string{
     const s=this.state;
     if(!navigator.locks)return '<p>Cloud Sync requires a browser with Web Locks support.</p>';
-    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><p>Create a workspace to sync your notes. No account or invitation needed.</p><div>${button('create','Create workspace')}</div><hr class="my-2"><label for="cloudCredential">Pairing token or recovery key</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Required only to join or recover"><div class="d-flex flex-wrap gap-2">${button('pair','Pair device')}${button('recover','Recover owner')}</div><p class="form-text mb-0">Pairing keeps existing local-only notes separate.</p></fieldset>`;
+    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><label for="cloudCredential">Sync code (optional)</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Leave empty for a new workspace"><p class="form-text mb-0">Use a sync code to connect to an existing workspace, or a recovery key to regain owner access. Existing local notes stay separate when joining.</p><div>${button('sync','Sync')}</div></fieldset>`;
     return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><p>${html(this.status)} · ${s.pending.length} pending · ${s.conflicts.length} conflicts</p>
-      ${this.secretDisplay?`<label for="cloudSecret">Save this credential now — it is not stored in the browser.</label><textarea id="cloudSecret" class="form-control" readonly rows="3">${html(this.secretDisplay)}</textarea>${button('hide','Hide credential')}`:''}
-      ${s.identity.owner?`<div class="d-flex flex-wrap gap-2">${button('token','Generate / rotate pairing token')}${button('refresh','Refresh devices')}</div>
-      ${this.grants.map(g=>`<div>${html(new Date(g.created_at).toLocaleString())} ${button('revoke-token','Revoke token','data-id="'+html(g.id)+'"')}</div>`).join('')}
-      <h4>Devices</h4>${this.devices.map(d=>`<div class="d-flex align-items-center justify-content-between gap-2"><span>${d.owner?'Owner':html(d.id.slice(0,8))}${d.id===s.identity.deviceId?' (this device)':''}</span>${!d.owner?button('revoke-device','Remove','data-id="'+html(d.id)+'"'):''}</div>`).join('')}`:''}
-      ${s.conflicts.map(c=>`<div class="border rounded-5 p-3"><p>Conflict: ${html(c.local?.title||c.remote?.title||'Untitled note')} (${html(c.fields.join(', '))})</p>${c.local&&c.noteId!==META?button('recover-conflict','Recover as a separate note','data-id="'+html(c.operationId)+'"'):''} ${button('discard-conflict','Discard conflicting edit','data-id="'+html(c.operationId)+'"')}</div>`).join('')}
-      <div class="d-flex flex-wrap gap-2">${button('retry','Reconnect')}${button('leave','Disconnect')}${s.identity.owner?button('delete','Delete cloud workspace'):''}</div></fieldset>`;
+      ${this.syncCode?`<label for="cloudSyncCode">Sync code — share only with trusted devices.</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
+      ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key — save privately; never share it.</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
+      ${s.conflicts.length?`<p class="form-text mb-0">Conflicting edits are preserved. Select Sync to review them.</p>`:''}
+      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('takedown','Takedown')}</div>
+      <p class="form-text mb-0">${s.identity.owner?'Takedown permanently deletes the cloud workspace for all devices. Export a JSON backup first.':'Takedown disconnects this device without deleting the shared workspace. Export a JSON backup first.'}</p></fieldset>`;
   }
-  async action(action:string,id:string,local:AppData):Promise<void>{
+  private async generateCode(){
+    const result=await this.api<{token:string}>('tokens','POST',{});
+    this.syncCode=result.token;
+  }
+  private resolveConflicts(local:AppData){
+    for(const conflict of this.state?.conflicts.slice()??[]){
+      const canCopy=!!conflict.local&&conflict.noteId!==META;
+      const choice=window.prompt('Conflict: '+(conflict.local?.title||conflict.remote?.title||'Untitled note')+' ('+conflict.fields.join(', ')+'). '+(canCopy?'Enter copy to preserve a separate note, ':'')+'discard to remove this conflicting edit, or Cancel to leave it preserved.');
+      if(choice==='copy'&&canCopy&&conflict.local){
+        const current=this.project(local);
+        const note={...conflict.local,id:crypto.randomUUID(),title:(conflict.local.title+' (conflict copy)').slice(0,10000)};
+        if(!this.capture(current,{...current,notes:[note,...current.notes]}))continue;
+      }else if(choice==='discard'){
+        if(!window.confirm('Discard this preserved conflicting edit?'))continue;
+      }else continue;
+      if(!this.state)return;
+      const updated=structuredClone(this.state);
+      updated.conflicts=updated.conflicts.filter(c=>c.operationId!==conflict.operationId);
+      this.save(updated);
+    }
+  }
+  async action(action:string,local:AppData):Promise<void>{
     if(!this.writer){this.notice('Use the active synchronization tab.',true);return;}
     if(this.busy)return;this.busy=true;
     try{
-      const credential=(document.getElementById('cloudCredential') as HTMLInputElement|null)?.value.trim()||'';
-      if(action==='create'||action==='pair'||action==='recover'){
-        if(this.active)return;
-        if(action!=='create'&&!credential)throw Error(action==='pair'?'Enter a pairing token.':'Enter your recovery key.');
-        if(action==='pair'||action==='recover'){if(!window.confirm('Open this cloud workspace? Existing local-only notes remain separate.'))return;}
-        const route=action==='create'?'workspaces':action;
-        const body=action==='create'?{}:action==='pair'?{token:credential}:{key:credential};
-        await this.adopt(await this.api<Identity>(route,'POST',body),local,action==='create');
-      }else if(action==='token'){
-        if(!window.confirm('Generate a new pairing token? Previous paired devices will lose cloud access.'))return;
-        const token=await this.api<{token:string}>('tokens','POST',{});this.secretDisplay='Pairing token: '+token.token;await this.refreshDevices();
-      }else if(action==='revoke-token'||action==='revoke-device'){
-        if(!window.confirm('Revoke this access? Already downloaded copies cannot be erased.'))return;
-        await this.api((action==='revoke-token'?'tokens/':'devices/')+encodeURIComponent(id),'DELETE');this.secretDisplay='';await this.refreshDevices();
-      }else if(action==='refresh'){await this.refreshDevices();}
-      else if(action==='hide'){this.secretDisplay='';}
-      else if(action==='retry'){this.stop();this.timer=undefined;void this.connect();}
-      else if(action==='leave'||action==='delete'){
-        if(!window.confirm('Disconnect from this workspace? Export a JSON backup first if you need a separate copy.'))return;
-        if(action==='delete'){
-          const key=window.prompt('Enter the owner recovery key to permanently delete the cloud workspace.');
-          if(!key)return;
-          if(!window.confirm('Permanently delete the cloud workspace for all devices?'))return;
-          await this.api('workspace','DELETE',{confirm:'DELETE',key});
-        }else{try{await this.api('session/logout','POST',{});}catch{throw Error('Reconnect before disconnecting; your local data remains safe.');}}
-        this.stop();this.timer=undefined;this.secretDisplay='';this.devices=[];this.grants=[];
-        // Preserve the cloud cache as an independent local backup before leaving.
-        if(this.state)localStorage.setItem(KEY+'-disconnected',JSON.stringify(this.state));
+      if(action==='sync'){
+        if(!this.active){
+          const credential=(document.getElementById('cloudCredential') as HTMLInputElement|null)?.value.trim()||'';
+          const route=!credential?'workspaces':/^kp_[A-Za-z0-9_-]{43}$/.test(credential)?'pair':/^kr_[A-Za-z0-9_-]{43}$/.test(credential)?'recover':null;
+          if(!route)throw Error('Enter a valid sync code or recovery key.');
+          if(route!=='workspaces'&&!window.confirm(route==='recover'?'Recover owner access? Previous owner sessions will be revoked. Existing local-only notes remain separate.':'Open this cloud workspace? Existing local-only notes remain separate.'))return;
+          const body=route==='workspaces'?{}:route==='pair'?{token:credential}:{key:credential};
+          await this.adopt(await this.api<Identity>(route,'POST',body),local,route==='workspaces');
+          if(route==='workspaces')await this.generateCode();
+        }else{
+          this.resolveConflicts(local);
+          this.stop();void this.connect();
+          if(this.state?.identity.owner&&window.confirm('Generate a new sync code for another device? This revokes existing paired devices. Cancel keeps the existing code and only reconnects.'))await this.generateCode();
+        }
+      }else if(action==='takedown'){
+        const s=this.state;if(!s)return;
+        if(!window.confirm(s.identity.owner?'Permanently delete the cloud workspace for all devices? Export a JSON backup first to retain your cloud notes.':'Disconnect this device? Export a JSON backup first to retain your cloud notes.'))return;
+        const key=s.identity.owner?window.prompt('Enter the owner recovery key to confirm permanent takedown.'):null;
+        if(s.identity.owner&&!key)return;
+        // Preserve the cache before changing server state, including pending and conflicting edits.
+        localStorage.setItem(KEY+'-disconnected',JSON.stringify(s));
+        if(s.identity.owner)await this.api('workspace','DELETE',{confirm:'DELETE',key});
+        else await this.api('session/logout','POST',{});
+        this.stop();this.recoveryKey='';this.syncCode='';
         if(!this.save(null))throw Error('Could not disconnect local cache');
         await writeSession('');this.session='';
-        this.changed();
-      }else if(action==='recover-conflict'||action==='discard-conflict'){
-        if(!this.state)return;
-        const s=structuredClone(this.state),c=s.conflicts.find(x=>x.operationId===id);if(!c)return;
-        if(action==='recover-conflict'&&c.local&&c.noteId!==META){
-          const n={...c.local,id:crypto.randomUUID(),title:(c.local.title+' (conflict copy)').slice(0,10000)};
-          if(!this.capture(local,{...local,notes:[n,...local.notes]}))return;
-        }else if(!window.confirm('Discard this preserved conflicting edit?'))return;
-        const updated=structuredClone(this.state);updated.conflicts=updated.conflicts.filter(x=>x.operationId!==id);this.save(updated);this.changed();
       }
     }catch(e){this.notice(e instanceof Error?e.message:'Cloud operation failed',true);}
-    finally{this.busy=false;}
+    finally{this.busy=false;this.changed();}
   }
 }
