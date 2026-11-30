@@ -1,5 +1,8 @@
 # keep
 
+> [!WARNING]
+> **Archived.** This project is no longer actively maintained. This repository is kept for archival and reference purposes. Existing hosted services may become unavailable.
+
 ## AI Disclaimer
 
 Developed with assistance from OpenAI's ChatGPT in application code, interface design and documentation. AI-assisted changes should be reviewed and tested.
