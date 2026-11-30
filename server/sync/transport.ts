@@ -24,9 +24,12 @@ function validNote(x:unknown,id:string):x is Note{
 function validMutation(x:unknown):x is Mutation{
   return object(x)&&identifier(x.operationId)&&identifier(x.noteId)&&typeof x.baseRevision==='number'&&Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=0&&(x.value===null||validNote(x.value,x.noteId))&&Object.keys(x).every(k=>['operationId','noteId','baseRevision','value'].includes(k));
 }
-export function createCloud(path:string,origin:string,maxWorkspaces=5){
+export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''){
   if(!origin||!Number.isSafeInteger(maxWorkspaces)||maxWorkspaces<1||maxWorkspaces>100)throw Error('Invalid cloud configuration');
   const db=new SyncDatabase(path),sockets=new Set<Socket>(),rates=new Map<string,{count:number;until:number}>();
+  if(resetId){const removed=db.resetOnce(resetId);if(removed!==null)console.log('Keep database reset completed: '+removed+' workspace(s) removed');}
+  const expire=()=>{const removed=db.expireInactive();if(removed)console.log('Expired '+removed+' inactive workspace(s)');};
+  expire();setInterval(expire,60*60*1000);
   const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Keep-Request','Access-Control-Max-Age':'600'};
   const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...cors}});
   const secret=(req:Request)=>/^Bearer (ks_[A-Za-z0-9_-]{43})$/.exec(req.headers.get('authorization')||'')?.[1]||'';
@@ -51,6 +54,7 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5){
     if(!allowed('http-global',600,60000))return json({error:'rate limit'},429);
     try{
       if(req.method==='POST'&&['/api/v1/workspaces','/api/v1/pair','/api/v1/recover'].includes(route)){
+        expire();
         const ip=server.requestIP(req)?.address||'unknown',limit=route.endsWith('recover')?5:route.endsWith('workspaces')?3:10,ms=route.endsWith('recover')?900000:route.endsWith('workspaces')?3600000:60000;
         if(!allowed(route+ip,limit,ms)||!allowed(route+'-global',limit*5,ms))return json({error:'rate limit'},429);
         const b=await req.json();if(!object(b))return json({error:'invalid request'},400);

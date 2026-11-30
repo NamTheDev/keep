@@ -52,3 +52,33 @@ test('permanent deletion cannot be resurrected by stale edits',()=>{
     expect(stale.type).toBe('conflict');
   }finally{db.close();}
 });
+
+test('inactive workspaces expire with their notes and credentials; recent device activity protects a workspace',()=>{
+  const db=new SyncDatabase(':memory:');
+  try{
+    const old=db.createWorkspace(),active=db.createWorkspace(),recent=db.pair(db.issuePairing(active.secret).token);
+    const note=blankNote();
+    db.apply(old.secret,{operationId:crypto.randomUUID(),noteId:note.id,baseRevision:0,value:note});
+    const now=Date.now(),past=now-91*86400000;
+    db.db.run('UPDATE workspaces SET created_at=?',[past]);
+    db.db.run('UPDATE sessions SET last_seen=? WHERE device_id<>?',[past,recent.deviceId]);
+    expect(db.expireInactive(now)).toBe(1);
+    expect(db.authenticate(old.secret)).toBeNull();
+    expect(db.db.query('SELECT * FROM notes WHERE workspace_id=?').all(old.workspaceId)).toHaveLength(0);
+    expect(db.authenticate(recent.secret)?.workspaceId).toBe(active.workspaceId);
+    expect(db.expireInactive(now)).toBe(0);
+  }finally{db.close();}
+});
+test('database reset cascades and does not repeat with the same deployment ID',()=>{
+  const db=new SyncDatabase(':memory:');
+  try{
+    const a=db.createWorkspace(),n=blankNote();
+    db.apply(a.secret,{operationId:crypto.randomUUID(),noteId:n.id,baseRevision:0,value:n});
+    expect(db.resetOnce('test-reset')).toBe(1);
+    expect(db.authenticate(a.secret)).toBeNull();
+    expect(db.db.query('SELECT * FROM notes').all()).toHaveLength(0);
+    const b=db.createWorkspace();
+    expect(db.resetOnce('test-reset')).toBeNull();
+    expect(db.authenticate(b.secret)?.workspaceId).toBe(b.workspaceId);
+  }finally{db.close();}
+});

@@ -6,6 +6,7 @@ import type {Note} from '../../src/features/notes/data';
 import type {Mutation,ServerMessage} from '../../src/features/sync/protocol';
 
 const DAY=86400000;
+export const WORKSPACE_RETENTION_MS=90*DAY;
 export interface Principal {deviceId:string;workspaceId:string;owner:boolean;familyId:string}
 type SessionRow={device_id:string;workspace_id:string;owner:number;family_id:string};
 type StoredNote={revision:number;value:string|null};
@@ -24,11 +25,30 @@ export class SyncDatabase {
       CREATE TABLE IF NOT EXISTS mutations(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, digest TEXT NOT NULL, outcome TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,operation_id));
       CREATE TABLE IF NOT EXISTS sync_events(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,revision));
       CREATE TABLE IF NOT EXISTS conflicts(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,operation_id));
+      CREATE TABLE IF NOT EXISTS maintenance_resets(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS devices_workspace ON devices(workspace_id);
       CREATE INDEX IF NOT EXISTS sessions_device ON sessions(device_id);
     `);
   }
   close(){this.db.close();}
+  /** Expire workspaces only when no device has authenticated within the retention window. */
+  expireInactive(now=Date.now()):number{
+    const cutoff=now-WORKSPACE_RETENTION_MS;
+    return this.db.run(`DELETE FROM workspaces WHERE created_at<=? AND NOT EXISTS (
+      SELECT 1 FROM devices d JOIN sessions s ON s.device_id=d.id
+      WHERE d.workspace_id=workspaces.id AND s.last_seen>?
+    )`,[cutoff,cutoff]).changes;
+  }
+  /** Deployment-only maintenance. Each reset ID is applied once, transactionally. */
+  resetOnce(id:string):number|null{
+    if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw Error('Invalid database reset ID');
+    return this.db.transaction(()=>{
+      if(this.db.query('SELECT id FROM maintenance_resets WHERE id=?').get(id))return null;
+      const removed=this.db.run('DELETE FROM workspaces').changes;
+      this.db.run('INSERT INTO maintenance_resets(id,applied_at) VALUES(?,?)',[id,Date.now()]);
+      return removed;
+    })();
+  }
   private session(workspaceId:string,owner:boolean,pairingId:string|null){
     const deviceId=randomUUID(),familyId=randomUUID(),secret=issueSecret('ks');
     this.db.run('INSERT INTO devices(id,workspace_id,pairing_id,owner) VALUES(?,?,?,?)',[deviceId,workspaceId,pairingId,owner?1:0]);

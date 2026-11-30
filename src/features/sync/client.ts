@@ -1,4 +1,4 @@
-import {blankNote,type AppData,type Note} from '../notes/data';
+import {blankNote,load,STORAGE_KEY,type AppData,type Note} from '../notes/data';
 import {html} from '../../utils/format';
 import {mergeNote} from './merge';
 import {readSession,writeSession} from './session';
@@ -12,7 +12,7 @@ type State={identity:Identity;cursor:number;confirmed:RevisionedNote[];pending:Q
 type Snapshot={workspaceRevision:number;notes:RevisionedNote[]};
 type Frame=ServerMessage|{type:'ready'|'resumed'|'resync'|'pong'};
 const metadata=(labels:string[]):Note=>({...blankNote(),id:META,labels,createdAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
-const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='sync'?'primary btn-solid theme-primary':'btn-outline theme-secondary fg-danger'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
+const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='sync'?'primary btn-solid theme-primary' :action==='takedown'?'btn-outline theme-secondary fg-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
 export class CloudSync{
   private state:State|null=null;
   private socket:WebSocket|null=null;
@@ -190,8 +190,8 @@ export class CloudSync{
       ${this.syncCode?`<label for="cloudSyncCode">Sync code — share only with trusted devices.</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
       ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key — save privately; never share it.</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
       ${s.conflicts.length?`<p class="form-text mb-0">Conflicting edits are preserved. Select Sync to review them.</p>`:''}
-      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('takedown','Takedown')}</div>
-      <p class="form-text mb-0">${s.identity.owner?'Takedown permanently deletes the cloud workspace for all devices. Export a JSON backup first.':'Takedown disconnects this device without deleting the shared workspace. Export a JSON backup first.'}</p></fieldset>`;
+      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('disconnect','Disconnect')}${s.identity.owner?button('takedown','Takedown'):''}</div>
+      <p class="form-text mb-0">Disconnect keeps notes on this device and leaves the cloud workspace intact. ${s.identity.owner?'Takedown permanently deletes the cloud workspace for all devices. ':''}Unused workspaces expire after 90 days of inactivity.</p></fieldset>`;
   }
   private async generateCode(){
     const result=await this.api<{token:string}>('tokens','POST',{});
@@ -232,14 +232,20 @@ export class CloudSync{
           this.stop();void this.connect();
           if(this.state?.identity.owner&&window.confirm('Generate a new sync code for another device? This revokes existing paired devices. Cancel keeps the existing code and only reconnects.'))await this.generateCode();
         }
-      }else if(action==='takedown'){
+      }else if(action==='disconnect'||action==='takedown'){
         const s=this.state;if(!s)return;
-        if(!window.confirm(s.identity.owner?'Permanently delete the cloud workspace for all devices? Export a JSON backup first to retain your cloud notes.':'Disconnect this device? Export a JSON backup first to retain your cloud notes.'))return;
-        const key=s.identity.owner?window.prompt('Enter the owner recovery key to confirm permanent takedown.'):null;
-        if(s.identity.owner&&!key)return;
-        // Preserve the cache before changing server state, including pending and conflicting edits.
+        const deleting=action==='takedown';
+        if(deleting&&!s.identity.owner)throw Error('Only the owner can take down a workspace.');
+        if(!window.confirm(deleting?'Permanently delete the cloud workspace for all devices? Notes on this device will be kept.':'Disconnect this device? Local notes will be kept and the cloud workspace will remain available.'))return;
+        const key=deleting?window.prompt('Enter the owner recovery key to confirm permanent takedown.'):null;
+        if(deleting&&!key)return;
+        // Keep the full journal, including conflicts and pending edits, before leaving.
+        const original=load(),visible=this.project(original);
+        const syncedIds=new Set([...s.confirmed.map(n=>n.noteId),...s.pending.map(n=>n.noteId)]);
+        const localCopy={...visible,notes:[...original.notes.filter(n=>!syncedIds.has(n.id)),...visible.notes],labels:[...new Set([...original.labels,...visible.labels])]};
         localStorage.setItem(KEY+'-disconnected',JSON.stringify(s));
-        if(s.identity.owner)await this.api('workspace','DELETE',{confirm:'DELETE',key});
+        localStorage.setItem(STORAGE_KEY,JSON.stringify(localCopy));
+        if(deleting)await this.api('workspace','DELETE',{confirm:'DELETE',key});
         else await this.api('session/logout','POST',{});
         this.stop();this.recoveryKey='';this.syncCode='';
         if(!this.save(null))throw Error('Could not disconnect local cache');
