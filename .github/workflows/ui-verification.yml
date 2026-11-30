@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2.2.0
       - uses: actions/setup-python@v7.1.0
         with:
@@ -90,6 +92,22 @@ jobs:
           done
           curl --fail http://127.0.0.1:3010/health
           python tests/cloud_sync_browser_test.py
+      - name: Controlled frontend rollback drill (isolated browser and static server)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/keep-rollback-prior 7777e9311ff5ec114aaebc1d116bfa02ac3f852e
+          (cd /tmp/keep-rollback-prior && bun install && bun run build)
+          mkdir -p /tmp/keep-rollback-site
+          cp -a dist/. /tmp/keep-rollback-site/
+          python -m http.server 8766 --bind 127.0.0.1 --directory /tmp/keep-rollback-site > /tmp/keep-rollback.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8766/ >/dev/null; then break; fi
+            sleep 1
+          done
+          python tests/rollback_drill.py
       - name: Upload screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
