@@ -34,17 +34,17 @@ export class SyncDatabase {
   /** Expire workspaces only when no device has authenticated within the retention window. */
   expireInactive(now=Date.now()):number{
     const cutoff=now-WORKSPACE_RETENTION_MS;
-    return this.db.run(`DELETE FROM workspaces WHERE created_at<=? AND NOT EXISTS (
+    return this.db.query<{id:string},[number,number]>(`DELETE FROM workspaces WHERE created_at<=? AND NOT EXISTS (
       SELECT 1 FROM devices d JOIN sessions s ON s.device_id=d.id
       WHERE d.workspace_id=workspaces.id AND s.last_seen>?
-    )`,[cutoff,cutoff]).changes;
+    ) RETURNING id`).all(cutoff,cutoff).length;
   }
   /** Deployment-only maintenance. Each reset ID is applied once, transactionally. */
   resetOnce(id:string):number|null{
     if(!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw Error('Invalid database reset ID');
     return this.db.transaction(()=>{
       if(this.db.query('SELECT id FROM maintenance_resets WHERE id=?').get(id))return null;
-      const removed=this.db.run('DELETE FROM workspaces').changes;
+      const removed=this.db.query<{id:string},[]>('DELETE FROM workspaces RETURNING id').all().length;
       this.db.run('INSERT INTO maintenance_resets(id,applied_at) VALUES(?,?)',[id,Date.now()]);
       return removed;
     })();
@@ -193,7 +193,12 @@ export class SyncDatabase {
   }
   logout(secret:string){
     const p=this.authenticate(secret);if(!p)return [];
-    this.db.run('UPDATE sessions SET revoked_at=? WHERE family_id=?',[Date.now(),p.familyId]);return [p.deviceId];
+    return this.db.transaction(()=>{
+      const now=Date.now();
+      this.db.run('UPDATE sessions SET revoked_at=? WHERE family_id=?',[now,p.familyId]);
+      this.db.run('UPDATE devices SET revoked_at=? WHERE id=?',[now,p.deviceId]);
+      return [p.deviceId];
+    })();
   }
   deleteWorkspace(secret:string){
     const p=this.authenticate(secret);if(!p?.owner)throw Error('forbidden');

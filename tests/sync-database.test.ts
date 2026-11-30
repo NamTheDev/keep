@@ -82,3 +82,17 @@ test('database reset cascades and does not repeat with the same deployment ID',(
     expect(db.authenticate(b.secret)?.workspaceId).toBe(b.workspaceId);
   }finally{db.close();}
 });
+
+test('disconnect releases the device slot and permits joining again with the same code',()=>{
+  const db=new SyncDatabase(':memory:',2);
+  try{
+    const owner=db.createWorkspace(),token=db.issuePairing(owner.secret).token;
+    const guest=db.pair(token);
+    expect(()=>db.pair(token)).toThrow();
+    expect(db.logout(guest.secret)).toEqual([guest.deviceId]);
+    expect(db.authenticate(guest.secret)).toBeNull();
+    const again=db.pair(token);
+    expect(db.authenticate(again.secret)?.workspaceId).toBe(owner.workspaceId);
+    expect(db.authenticate(owner.secret)?.owner).toBe(true);
+  }finally{db.close();}
+});
