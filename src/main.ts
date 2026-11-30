@@ -313,7 +313,7 @@ function finishConfirm(accepted:boolean):void{
   const fn=confirmAction,focus=confirmFocus;confirmAction=null;confirmFocus=null;dialog=null;renderDialog();
   if(accepted)fn?.();
   const target=focus?[...document.querySelectorAll<HTMLElement>('button[data-action]')].find(el=>el.dataset.action===focus.action&&(el.dataset.id??'')===focus.id):null;
-  (target??$('#searchInput'))?.focus();
+  (target??$<HTMLElement>('#searchInput'))?.focus();
 }
 function closePopup():void {popup={kind:null,target:null,anchor:null};const root=$('#popupRoot');if(root)root.innerHTML='';}
 function openPopup(kind:PopupKind,target:string|null,anchor:HTMLElement):void {
