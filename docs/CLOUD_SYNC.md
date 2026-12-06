@@ -1,9 +1,9 @@
 # Cloud synchronization
 
-The only public frontend is https://namthedev.github.io/keep/. Railway is a backend API and WebSocket service, with persistent SQLite. Railway's root redirects to the canonical Pages site. The Pages build injects the public API base URL. Local development without cloud configuration remains local-only.
+The only public frontend is https://namthedev.github.io/keep/. The production API is https://homeserver.tailbf4657.ts.net:10000 with persistent SQLite and WebSocket sync. Its root redirects to the Pages site. The Pages build injects the public API base URL. Local development without cloud configuration remains local-only.
 
 ## Authentication
-Credential-free workspace creation with rate limits and a configurable deployment-wide cap (default five workspaces), reusable pairing token, independent device sessions and display-once owner recovery key. Workspace access remains private. Pairing and recovery still require their respective credentials. The cap is a temporary hosting-abuse safeguard, not a limit on notes within a workspace. HTTPS requests use explicit bearer authorization with credentials omitted. WebSockets check the exact Pages origin and authenticate via the first frame, not a URL query string. CORS permits only the configured origin. Session bearer is kept in a separate IndexedDB store and excluded from note exports. GitHub Pages project paths share an origin; scripts from other apps on the same hostname must be trusted. HttpOnly cross-site cookies are not used because third-party cookie restrictions make them unreliable.
+The public deployment requires an owner-held workspace creation code. Pairing and recovery use separate credentials. The API has rate limits and a configurable deployment-wide cap (default five workspaces), reusable pairing token, independent device sessions and display-once owner recovery key. Workspace access remains private. Pairing and recovery still require their respective credentials. The cap is a temporary hosting-abuse safeguard, not a limit on notes within a workspace. HTTPS requests use explicit bearer authorization with credentials omitted. WebSockets check the exact Pages origin and authenticate via the first frame, not a URL query string. CORS permits only the configured origin. Session bearer is kept in a separate IndexedDB store and excluded from note exports. GitHub Pages project paths share an origin; scripts from other apps on the same hostname must be trusted. HttpOnly cross-site cookies are not used because third-party cookie restrictions make them unreliable.
 
 ## Sync, Disconnect and Takedown
 
@@ -16,8 +16,14 @@ A workspace expires after 90 days without authenticated device activity. Cleanup
 Saved note changes use WebSocket events, revision cursors, acknowledgements, and conflict preservation. The active journal uses localStorage for optimistic notes and pending operations; the separate IndexedDB note/outbox prototype is not yet wired into the live client. Web Locks prevent simultaneous writers across tabs. Keep the original local-only data and export backups before importing important notes. No end-to-end encryption, offline app-shell guarantee, automatic history compaction or automated backup/restore guarantee yet.
 
 ## Verification
-CI tests the cross-origin Pages-style frontend against a separate Bun backend, pairing two browser contexts, bidirectional saved-note propagation and revocation. Public smoke tests verify the Pages feature configuration, API health, redirect and CORS. Owner recovery or a pairing token is required to move an existing Railway-origin session to Pages; credentials and browser storage cannot cross origins automatically.
+CI tests the cross-origin Pages-style frontend against a separate Bun backend, pairing two browser contexts, bidirectional saved-note propagation and revocation. Public smoke tests verify the Pages feature configuration, API health, redirect and CORS. Old provider data has not been migrated. If an old session is unreachable, export backup JSON, then use Settings → Keep a local copy to detach without contacting the old server. Review the locally retained notes before explicitly creating a new workspace. Do not clear browser storage. Browser storage cannot cross origins automatically.
 
 ### Targeted Undo
 
 A compatible server advertises `targetedUndo` in its ready frame. Undo references the original accepted operation; the server checks device, workspace, note identity, and the affected state history in its transaction before reversing only archive/trash flags. A deleted or changed note is rejected. Undo requests are idempotent and persisted separately from the old mutation queue for rollback compatibility. Older backends do not expose cloud Undo; manual Restore remains available.
+
+## Homeserver operation
+
+Run the API-only Compose service with a protected deployment environment containing `KEEP_CREATE_KEY_HASH` (SHA-256 of the owner-held `kc_` code) and a server-local `KEEP_DATA_DIR` writable by the container user. The listener is loopback-only at `127.0.0.1:5820`; Tailscale Funnel exposes it on HTTPS port 10000. Keep creation codes, session credentials, recovery keys and database files out of Git. Do not set `KEEP_RESET_ID` in production maintenance.
+
+Before changing the public route, verify local health and CORS, guest rejection, authenticated read/write, and the WebSocket path. Pause public traffic with `sudo tailscale funnel --https=10000 off`. This does not delete the database. Re-enable only after a successful local verification.

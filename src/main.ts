@@ -125,6 +125,8 @@ function navButton(dest:View,name:string,iconName:string,count?:number):string {
 }
 function renderNav():void {
   const c=counts();const root=$('#navRoot');if(!root)return;
+  const action=(command:string,label:string,symbol:string,primary=false)=>
+    `<button class="nav-btn ${primary?'btn btn-solid theme-primary':'nav-link'} rounded-5 justify-content-start text-start" data-action="${command}">${icon(symbol)}<span>${html(label)}</span></button>`;
   root.innerHTML=`
   <nav class="nav d-flex flex-wrap gap-2" aria-label="Notes navigation">
     ${navButton('notes','All Notes','folder',c.notes)}
@@ -137,12 +139,10 @@ function renderNav():void {
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="manageLabels">${icon('pencil')}<span>Manage labels</span></button>
   </nav></details>
   <nav class="nav d-flex flex-wrap gap-2" aria-label="Note actions">
-    <button class="nav-btn btn btn-solid theme-primary rounded-5" data-action="newNote">${icon('note')}<span>New note</span></button>
-    <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="newChecklist">${icon('check')}<span>New checklist</span></button>
+    ${action('newNote','New note','note',true)}
+    ${action('newChecklist','New checklist','check')}
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" id="viewToggle" data-action="toggleView" aria-pressed="${data.list}" aria-label="${data.list?'Switch to grid':'Switch to list'}">${icon(data.list?'grid':'list')}<span>${data.list?'Grid view':'List view'}</span></button>
-  </nav>
-  <nav class="nav d-flex flex-wrap gap-2" aria-label="Settings and data">
-    <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="settings">${icon('settings')}<span>Settings</span></button>
+    ${action('settings','Settings','settings')}
   </nav><details class="nav-disclosure"><summary class="btn btn-outline theme-secondary rounded-5">Data &amp; help</summary><nav class="nav d-flex flex-wrap gap-2 mt-2" aria-label="Data and help">
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="import">${icon('upload')}<span>Import notes</span></button>
     <button class="nav-btn nav-link rounded-5 justify-content-start text-start" data-action="export">${icon('download')}<span>Export backup</span></button>

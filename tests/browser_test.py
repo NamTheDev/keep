@@ -21,7 +21,7 @@ with sync_playwright() as p:
     assert page.title() == 'keep', 'The website title must be exactly keep'
     assert page.locator('link[rel="icon"]').get_attribute('href') == './favicon.svg'
     assert 'utm_source' not in page.url, 'Remove tracking parameters from the canonical address'
-    assert page.locator(".header-description").inner_text() == "A note-taking GitHub web app for storing notes."
+    assert page.locator(".header-description").inner_text() == "Local-first notes"
     assert page.locator(".marquee-track, .marquee-toggle, .header-links").count() == 0
     assert page.locator("#navRoot").is_visible()
     def assert_theme_signal(expected):

@@ -1,8 +1,5 @@
 # keep
 
-> [!WARNING]
-> **Archived.** This project is no longer actively maintained. This repository is kept for archival and reference purposes. Existing hosted services may become unavailable.
-
 ## AI Disclaimer
 
 Developed with assistance from OpenAI's ChatGPT in application code, interface design and documentation. AI-assisted changes should be reviewed and tested.
@@ -23,4 +20,4 @@ A local-first browser notes app with a compact Catppuccin interface. Notes, chec
 
 Original project material is licensed under the [MIT License](LICENSE). Third-party attribution is documented in [CREDITS.md](CREDITS.md); Bootstrap retains its [own license](LICENSE.bootstrap).
 
-The canonical frontend is [GitHub Pages](https://namthedev.github.io/keep/). Railway is API-only in production; see [cloud synchronization](docs/CLOUD_SYNC.md).
+The canonical frontend is [GitHub Pages](https://namthedev.github.io/keep/). Sync is handled by a separate homeserver API; see [cloud synchronization](docs/CLOUD_SYNC.md).

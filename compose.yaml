@@ -1,0 +1,28 @@
+name: keep
+services:
+  api:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      KEEP_API_ONLY: "true"
+      KEEP_CLOUD_ENABLED: "true"
+      KEEP_ORIGIN: https://namthedev.github.io
+      KEEP_DATABASE_PATH: /data/keep.sqlite
+      KEEP_MAX_WORKSPACES: "5"
+      KEEP_CREATE_KEY_HASH: ${KEEP_CREATE_KEY_HASH:?Workspace creation must be protected}
+    ports:
+      - "127.0.0.1:5820:3000"
+    volumes:
+      - type: bind
+        source: ${KEEP_DATA_DIR:-./data}
+        target: /data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,nosuid,nodev,size=32m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 64

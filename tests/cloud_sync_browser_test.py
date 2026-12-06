@@ -25,9 +25,14 @@ with sync_playwright() as p:
         expect(page.locator("#cloudCredential")).to_be_visible()
     b.locator("#cloudCredential").fill("not-a-code")
     b.get_by_role("button",name="Sync",exact=True).click()
-    expect(b.locator(".toast-error")).to_contain_text("Enter a valid sync code or recovery key.")
+    expect(b.locator(".toast-error")).to_contain_text("Enter a valid creation, sync, or recovery code.")
     assert a.get_by_role("button",name="Sync",exact=True).evaluate("(e)=>e.classList.contains('btn-solid')")
     assert a.locator("#cloudCredential").input_value()==""
+    creation_code=os.environ.get("KEEP_TEST_CREATION_CODE")
+    if creation_code:
+        a.get_by_role("button",name="Sync",exact=True).click()
+        expect(a.locator(".toast-error")).to_contain_text("A valid workspace creation code is required.")
+        a.locator("#cloudCredential").fill(creation_code)
     a.get_by_role("button",name="Sync",exact=True).click()
     expect(a.locator("#cloudSyncCode")).to_have_value(re.compile(r"^kp_"),timeout=15000)
     expect(a.locator("#cloudSecret")).to_have_value(re.compile(r"^kr_"),timeout=15000)
@@ -92,6 +97,12 @@ with sync_playwright() as p:
     settings(a,True)
     a.get_by_role("button",name="Sync",exact=True).click()
     expect(b.locator("#statusText")).to_contain_text("Access revoked",timeout=10000)
+    b.get_by_role("button",name="OK",exact=True).click()
+    b.get_by_role("button",name="Settings",exact=True).click()
+    b.get_by_role("button",name="Keep a local copy",exact=True).click()
+    expect(b.locator("#statusText")).to_have_text("Local only",timeout=10000)
+    b.get_by_role("button",name="OK",exact=True).click()
+    expect(b.get_by_text("Guest concurrent edit preserved",exact=True)).to_be_visible()
     a.get_by_role("button",name="OK",exact=True).click()
     a.reload()
     expect(a.get_by_text("Guest concurrent edit preserved",exact=True)).to_be_visible(timeout=10000)
@@ -105,3 +116,4 @@ with sync_playwright() as p:
     assert a.evaluate("localStorage.getItem('keep-cloud-test-v1')") is None
     assert "Guest concurrent edit preserved" in a.evaluate("localStorage.getItem('keep-cloud-test-v1-disconnected')")
     browser.close()
+    print("Cloud pairing, sync, Undo, revocation and local recovery: PASS")

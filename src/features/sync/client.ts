@@ -207,12 +207,12 @@ export class CloudSync{
   settings():string{
     const s=this.state;
     if(!navigator.locks)return '<p>Cloud Sync requires a browser with Web Locks support.</p>';
-    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><label for="cloudCredential">Sync code (optional)</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Leave empty for a new workspace"><p class="form-text mb-0">Use a sync code to connect to an existing workspace, or a recovery key to regain owner access. Existing local notes stay separate when joining.</p><div>${button('sync','Sync')}</div></fieldset>`;
+    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><label for="cloudCredential">Workspace code</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Creation, sync, or recovery code"><p class="form-text mb-0">Create, join, or recover a workspace. Joining keeps local notes separate.</p><div>${button('sync','Sync')}</div></fieldset>`;
     return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><p>${html(this.status)} · ${s.pending.length} pending · ${s.conflicts.length} conflicts</p>
       ${this.syncCode?`<label for="cloudSyncCode">Sync code — share only with trusted devices.</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
       ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key — save privately; never share it.</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
       ${s.conflicts.length?`<p class="form-text mb-0">Conflicting edits are preserved. Select Sync to review them.</p>`:''}
-      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('disconnect','Disconnect')}${s.identity.owner?button('takedown','Takedown'):''}</div>
+      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('disconnect','Disconnect')}${this.status.startsWith('Access revoked')||this.status.startsWith('Offline')?button('detach','Keep a local copy'):''}${s.identity.owner?button('takedown','Takedown'):''}</div>
       <p class="form-text mb-0">Disconnect keeps notes on this device and leaves the cloud workspace intact. ${s.identity.owner?'Takedown permanently deletes the cloud workspace for all devices. ':''}Unused workspaces expire after 90 days of inactivity.</p></fieldset>`;
   }
   private async generateCode(){
@@ -243,10 +243,10 @@ export class CloudSync{
       if(action==='sync'){
         if(!this.active){
           const credential=(document.getElementById('cloudCredential') as HTMLInputElement|null)?.value.trim()||'';
-          const route=!credential?'workspaces':/^kp_[A-Za-z0-9_-]{43}$/.test(credential)?'pair':/^kr_[A-Za-z0-9_-]{43}$/.test(credential)?'recover':null;
-          if(!route)throw Error('Enter a valid sync code or recovery key.');
+          const route=!credential||/^kc_[A-Za-z0-9_-]{43}$/.test(credential)?'workspaces':/^kp_[A-Za-z0-9_-]{43}$/.test(credential)?'pair':/^kr_[A-Za-z0-9_-]{43}$/.test(credential)?'recover':null;
+          if(!route)throw Error('Enter a valid creation, sync, or recovery code.');
           if(route!=='workspaces'&&!window.confirm(route==='recover'?'Recover owner access? Previous owner sessions will be revoked. Existing local-only notes remain separate.':'Open this cloud workspace? Existing local-only notes remain separate.'))return;
-          const body=route==='workspaces'?{}:route==='pair'?{token:credential}:{key:credential};
+          const body=route==='workspaces'?(credential?{code:credential}:{}):route==='pair'?{token:credential}:{key:credential};
           await this.adopt(await this.api<Identity>(route,'POST',body),local,route==='workspaces');
           if(route==='workspaces')await this.generateCode();
         }else{
@@ -254,11 +254,11 @@ export class CloudSync{
           this.stop();void this.connect();
           if(this.state?.identity.owner&&window.confirm('Generate a new sync code for another device? This revokes existing paired devices. Cancel keeps the existing code and only reconnects.'))await this.generateCode();
         }
-      }else if(action==='disconnect'||action==='takedown'){
+      }else if(action==='disconnect'||action==='takedown'||action==='detach'){
         const s=this.state;if(!s)return;
-        const deleting=action==='takedown';
+        const deleting=action==='takedown',localOnly=action==='detach';
         if(deleting&&!s.identity.owner)throw Error('Only the owner can take down a workspace.');
-        if(!window.confirm(deleting?'Permanently delete the cloud workspace for all devices? Notes on this device will be kept.':'Disconnect this device? Local notes will be kept and the cloud workspace will remain available.'))return;
+        if(!window.confirm(deleting?'Permanently delete the cloud workspace for all devices? Notes on this device will be kept.':localOnly?'Keep a local copy and disconnect without contacting the old server? Its cloud workspace and device permissions will not change.':'Disconnect this device? Local notes will be kept and the cloud workspace will remain available.'))return;
         const key=deleting?window.prompt('Enter the owner recovery key to confirm permanent takedown.'):null;
         if(deleting&&!key)return;
         // Keep the full journal, including conflicts and pending edits, before leaving.
@@ -268,7 +268,7 @@ export class CloudSync{
         localStorage.setItem(KEY+'-disconnected',JSON.stringify(s));
         localStorage.setItem(STORAGE_KEY,JSON.stringify(localCopy));
         if(deleting)await this.api('workspace','DELETE',{confirm:'DELETE',key});
-        else await this.api('session/logout','POST',{});
+        else if(!localOnly)await this.api('session/logout','POST',{});
         this.stop();this.recoveryKey='';this.syncCode='';
         if(!this.save(null))throw Error('Could not disconnect local cache');
         await writeSession('');this.session='';

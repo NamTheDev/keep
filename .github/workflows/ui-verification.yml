@@ -24,9 +24,9 @@ jobs:
           python-version: '3.12'
       - name: Install Bun dependencies and check TypeScript
         run: |
-          bun install
+          bun install --frozen-lockfile
           bun run typecheck
-          bun test tests/sync-merge.test.ts tests/sync-database.test.ts tests/markdown.test.ts tests/note-actions.test.ts tests/undo.test.ts
+          bun test
           bun run build
           bun build tests/sync-storage-browser.ts --target browser --outfile dist/sync-storage-test.js
       - name: Install Playwright Chromium
@@ -75,6 +75,7 @@ jobs:
           KEEP_API_ONLY: 'true'
           KEEP_CLOUD_TEST_URL: http://127.0.0.1:3011/keep/
           KEEP_DATABASE_PATH: /tmp/keep-cloud-ci.sqlite
+          KEEP_TEST_CREATION_CODE: kc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         run: |
           set -euo pipefail
           KEEP_API_BASE=http://127.0.0.1:3010 bun run build
@@ -82,6 +83,7 @@ jobs:
           cp -a dist/. /tmp/keep-cloud-pages/keep/
           python -m http.server 3011 --bind 127.0.0.1 --directory /tmp/keep-cloud-pages > /tmp/keep-cloud-pages.log 2>&1 &
           PAGES_PID=$!
+          export KEEP_CREATE_KEY_HASH="$(printf %s "$KEEP_TEST_CREATION_CODE" | sha256sum | cut -d' ' -f1)"
           NODE_ENV=production PORT=3010 bun run start > /tmp/keep-cloud-ci.log 2>&1 &
           APP_PID=$!
           trap 'kill "$APP_PID" "$PAGES_PID" 2>/dev/null || true' EXIT

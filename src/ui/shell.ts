@@ -4,7 +4,7 @@ export function renderShell(icon:(name:string)=>string): string {
 <div class="desktop d-flex justify-content-center bg-body" id="desktop">
 
   <main class="main-window window w-100 d-flex flex-column h-100 min-h-0 position-relative" id="mainWindow" aria-label="keep application window">
-    <header class="site-header border-bottom mx-4 lg:mx-6"><div class="header-inner d-flex align-items-center gap-4 w-100"><span class="brand-name">namchill235 / keep</span><span class="header-description flex-grow-1 min-w-0 fg-2 fs-sm">A note-taking GitHub web app for storing notes.</span></div></header>
+    <header class="site-header border-bottom mx-4 lg:mx-6"><div class="header-inner d-flex align-items-center gap-4 w-100"><span class="brand-name">namchill235 / keep</span><span class="header-description flex-grow-1 min-w-0 fg-2 fs-sm">Local-first notes</span></div></header>
     <div id="navRoot" class="app-navigation border-bottom"></div>
     <div class="workspace d-flex flex-grow-1 position-relative min-h-0 min-w-0">
       <section class="content-pane d-flex flex-column flex-grow-1 overflow-hidden min-h-0 min-w-0" aria-label="Notes">
@@ -17,7 +17,7 @@ export function renderShell(icon:(name:string)=>string): string {
             <input class="quick-title form-control mb-2 fw-medium rounded-5" id="quickNoteTitle" type="text" maxlength="10000" placeholder="Title (optional)" aria-label="Quick note title" hidden>
             <textarea class="quick-text form-control rounded-5" id="quickNoteText" rows="1" maxlength="100000" placeholder="Take a note..." aria-label="Quick note text"></textarea>
             <div class="quick-actions d-flex flex-wrap align-items-center gap-3 mt-2" id="quickActions" hidden>
-              <span class="quick-hint fg-2 small me-auto">Ctrl+Enter to save</span>
+
               <button class="chrome-btn btn-outline theme-secondary btn rounded-5" data-action="cancelQuickNote">Cancel</button>
               <button class="chrome-btn primary btn-solid theme-primary btn rounded-5" data-action="saveQuickNote">${icon('save')} Save note</button>
             </div>

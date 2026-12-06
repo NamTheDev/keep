@@ -10,21 +10,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Verify Pages frontend and Railway API
+      - name: Verify Pages frontend and homeserver API
+        env:
+          KEEP_API_BASE: ${{ vars.KEEP_API_BASE || 'https://homeserver.tailbf4657.ts.net:10000' }}
         shell: bash
         run: |
           set -euo pipefail
-          api=https://keep-sync-production.up.railway.app
+          api="$KEEP_API_BASE"
           site=https://namthedev.github.io/keep/
           origin=https://namthedev.github.io
           for i in {1..36}; do
-            if curl -fsS "$site?smoke=$RANDOM" | grep -q 'name="keep-cloud" content="https://keep-sync-production.up.railway.app"' &&
+            if curl -fsS "$site?smoke=$RANDOM" | grep -Fq "name=\"keep-cloud\" content=\"$api\"" &&
                curl -fsSI "$api/" | grep -qi "location: $site" &&
                curl -fsS "$api/health" | grep -qx ok &&
                test "$(curl -s -o /dev/null -w '%{http_code}' -H "Origin: $origin" "$api/api/v1/session")" = 401; then break; fi
             sleep 5
           done
-          curl -fsS "$site?smoke=$RANDOM" | grep -q 'name="keep-cloud" content="https://keep-sync-production.up.railway.app"'
+          curl -fsS "$site?smoke=$RANDOM" | grep -Fq "name=\"keep-cloud\" content=\"$api\""
           curl -fsSI "$api/" | grep -qi "location: $site"
           curl -fsS "$api/health" | grep -qx ok
           curl -fsS -D /tmp/keep-cors -o /dev/null -X OPTIONS "$api/api/v1/workspaces" -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type,x-keep-request'
