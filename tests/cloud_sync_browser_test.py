@@ -12,6 +12,27 @@ def settings(page, active=False):
 
 with sync_playwright() as p:
     browser=p.chromium.launch()
+    # One browser profile may hold only one sync lock; the waiting tab takes over on close.
+    lock_context=browser.new_context(viewport={"width":390,"height":844})
+    primary=lock_context.new_page()
+    primary.goto(URL)
+    settings(primary)
+    expect(primary.locator("#cloudTabNotice")).to_be_hidden()
+    waiting=lock_context.new_page()
+    waiting.goto(URL)
+    settings(waiting)
+    expect(waiting.locator("#cloudTabNotice")).to_contain_text("Close that tab")
+    expect(waiting.locator("#cloudTabNotice")).to_be_visible()
+    waiting.get_by_role("button",name="Sync",exact=True).click()
+    error=waiting.locator(".toast-error")
+    expect(error).to_contain_text("Another Keep tab is handling sync")
+    assert error.bounding_box()["y"] < 64
+    primary.close()
+    expect(waiting.locator("#cloudTabNotice")).to_be_hidden()
+    waiting.locator("#cloudCredential").fill("invalid-for-test")
+    waiting.get_by_role("button",name="Sync",exact=True).click()
+    expect(error).to_contain_text("Enter a valid creation, sync, or recovery code.")
+    lock_context.close()
     owner=browser.new_context()
     guest=browser.new_context()
     a=owner.new_page()

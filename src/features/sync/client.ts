@@ -5,6 +5,7 @@ import {readSession,writeSession} from './session';
 import {SYNC_PROTOCOL_VERSION,type ClientMessage,type Conflict,type Mutation,type PendingMutation,type RevisionedNote,type ServerMessage} from './protocol';
 
 const KEY='keep-cloud-test-v1',META='__keep_labels__',MAX=256*1024;
+const SYNC_TAB_NOTICE='Another Keep tab is handling sync. Close that tab, then try again here.';
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 type Queue=PendingMutation & {wire?:Mutation};
 type Identity={workspaceId:string;deviceId:string;owner:boolean;recoveryKey?:string;session?:string};
@@ -34,6 +35,7 @@ export class CloudSync{
     this.reload();
   }
   get active(){return !!this.state;}
+  get tabNotice(){return navigator.locks&&!this.writer?SYNC_TAB_NOTICE:'';}
   get workspaceId(){return this.state?.identity.workspaceId;}
   get canUndo(){return this.writer&&this.ready&&this.targetedUndo&&!this.state?.undoPending;}
   lastOperation(noteId:string){return this.state?.pending.filter(p=>p.noteId===noteId).at(-1)?.operationId;}
@@ -52,9 +54,9 @@ export class CloudSync{
     if(!navigator.locks){this.status='Cloud requires browser lock support';return;}
     window.addEventListener('storage',e=>{if(e.key===KEY&&!this.writer){this.reload();this.status='Read-only: another tab is syncing';this.changed();}});
     void navigator.locks.request('keep-cloud-sync-writer',async()=>{
-      this.writer=true;this.reload();
+      this.reload();
       try{this.session=await readSession();}catch{this.notice('Cannot access device credential storage.',true);}
-      this.changed();if(this.active)void this.connect();
+      this.writer=true;this.changed();if(this.active)void this.connect();
       await new Promise<void>(()=>{});
     });
     window.addEventListener('online',()=>{if(this.writer&&this.active&&!this.socket)void this.connect();});
@@ -76,7 +78,7 @@ export class CloudSync{
     return {notes,labels:[...new Set([...labels,...notes.flatMap(n=>n.labels)])],list:s.list,collapsed:s.collapsed};
   }
   capture(previous:AppData,next:AppData):boolean{
-    if(!this.state||!this.writer){this.notice('This tab is read-only while another tab owns synchronization.',true);return false;}
+    if(!this.state||!this.writer){this.notice(SYNC_TAB_NOTICE,true);return false;}
     const s=structuredClone(this.state),before=new Map(previous.notes.map(n=>[n.id,n])),after=new Map(next.notes.map(n=>[n.id,n]));
     if(before.has(META)||after.has(META)){this.notice('Reserved note identifier.',true);return false;}
     if(!equal(previous.labels,next.labels)){
@@ -206,9 +208,10 @@ export class CloudSync{
   }
   settings():string{
     const s=this.state;
-    if(!navigator.locks)return '<p>Cloud Sync requires a browser with Web Locks support.</p>';
-    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><label for="cloudCredential">Workspace code</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Creation, sync, or recovery code"><p class="form-text mb-0">Create, join, or recover a workspace. Joining keeps local notes separate.</p><div>${button('sync','Sync')}</div></fieldset>`;
-    return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend><p>${html(this.status)} · ${s.pending.length} pending · ${s.conflicts.length} conflicts</p>
+    if(!navigator.locks)return '<p>Cloud Sync is unavailable in this browser. Local notes still work.</p>';
+    const tabNotice=`<p id="cloudTabNotice" class="form-text fg-danger mb-0" role="status" ${this.tabNotice?'':'hidden'}>${html(this.tabNotice)}</p>`;
+    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}<label for="cloudCredential">Workspace code</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Creation, sync, or recovery code"><p class="form-text mb-0">Creation code starts a workspace. Sync code connects another device. Recovery key restores owner access.</p><div>${button('sync','Sync')}</div></fieldset>`;
+    return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}<p>${html(this.status)} · ${s.pending.length} pending · ${s.conflicts.length} conflicts</p>
       ${this.syncCode?`<label for="cloudSyncCode">Sync code — share only with trusted devices.</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
       ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key — save privately; never share it.</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
       ${s.conflicts.length?`<p class="form-text mb-0">Conflicting edits are preserved. Select Sync to review them.</p>`:''}
@@ -237,7 +240,7 @@ export class CloudSync{
     }
   }
   async action(action:string,local:AppData):Promise<void>{
-    if(!this.writer){this.notice('Use the active synchronization tab.',true);return;}
+    if(!this.writer){this.notice(SYNC_TAB_NOTICE,true);return;}
     if(this.busy)return;this.busy=true;
     try{
       if(action==='sync'){

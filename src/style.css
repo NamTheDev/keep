@@ -89,7 +89,7 @@ html,body,#app{height:100%;min-width:320px}
 .dialog-window .dialog-header,.dialog-window .dialog-footer{flex-shrink:0;position:relative}
 
 /* Explicit error state: Catppuccin red with dark, high-contrast text. */
-.toast.show.toast-error{--bs-toast-bg:var(--error);background:var(--error);color:var(--base);border-color:var(--error)}
+.toast.show.toast-error{top:max(12px,calc(env(safe-area-inset-top) + 8px));bottom:auto;--bs-toast-bg:var(--error);background:var(--error);color:var(--base);border-color:var(--error)}
 .toast-error .btn{color:var(--base);border-color:var(--base);--bs-btn-color:var(--base);--bs-btn-border-color:var(--base)}
 .toast.show>span{min-width:0;overflow-wrap:anywhere}
 .toast.show>button{flex-shrink:0}
