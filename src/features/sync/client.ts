@@ -14,7 +14,27 @@ type State={undoPending?:UndoPending;identity:Identity;cursor:number;confirmed:R
 type Snapshot={workspaceRevision:number;notes:RevisionedNote[]};
 type Frame=ServerMessage|{type:'ready';targetedUndo?:boolean}|{type:'resumed'|'resync'|'pong'};
 const metadata=(labels:string[]):Note=>({...blankNote(),id:META,labels,createdAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
-const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='sync'?'primary btn-solid theme-primary' :action==='takedown'?'btn-outline theme-secondary fg-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
+const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='reconnect'?'primary btn-solid theme-primary' :action==='takedown'?'btn-outline theme-secondary fg-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
+const activation = {
+  create: {label:'Create a workspace', field:'Creation code', prefix:'kc_', route:'workspaces', key:'code', submit:'Create workspace', detail:'Get a creation code from the host. Local notes on this device are copied into your new workspace.'},
+  join: {label:'Join a workspace', field:'Sync code', prefix:'kp_', route:'pair', key:'token', submit:'Join workspace', detail:'Use the sync code shared by the workspace owner. Your existing local notes stay separate.'},
+  recover: {label:'Recover owner access', field:'Recovery key', prefix:'kr_', route:'recover', key:'key', submit:'Recover access', detail:'Use your saved owner recovery key. This replaces previous owner sessions.'},
+} as const;
+type Activation=keyof typeof activation;
+
+function activationPanel(action:Activation):string{
+  const step=activation[action], id='cloudCredential-'+action;
+  return `<details class="sync-flow border rounded-5 p-3" name="keep-sync-flow" data-cloud-flow="${action}">
+    <summary class="fw-medium">${step.label}</summary>
+    <form data-cloud-activation="${action}" class="d-grid gap-2 mt-3" novalidate>
+      <p class="form-text mb-0" id="${id}-help">${step.detail}</p>
+      <label for="${id}">${step.field}</label>
+      <input id="${id}" name="credential" class="form-control rounded-5" type="password" autocomplete="off" aria-describedby="${id}-help" required>
+      <div><button type="submit" class="chrome-btn primary btn-solid theme-primary btn rounded-5">${step.submit}</button></div>
+    </form>
+  </details>`;
+}
+
 export class CloudSync{
   private state:State|null=null;
   private socket:WebSocket|null=null;
@@ -210,14 +230,24 @@ export class CloudSync{
     const s=this.state;
     if(!navigator.locks)return '<p>Cloud Sync is unavailable in this browser. Local notes still work.</p>';
     const tabNotice=`<p id="cloudTabNotice" class="form-text fg-danger mb-0" role="status" ${this.tabNotice?'':'hidden'}>${html(this.tabNotice)}</p>`;
-    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}<label for="cloudCredential">Workspace code</label><input id="cloudCredential" class="form-control rounded-5" type="password" autocomplete="off" placeholder="Creation, sync, or recovery code"><p class="form-text mb-0">Creation code starts a workspace. Sync code connects another device. Recovery key restores owner access.</p><div>${button('sync','Sync')}</div></fieldset>`;
-    return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}<p>${html(this.status)} · ${s.pending.length} pending · ${s.conflicts.length} conflicts</p>
-      ${this.syncCode?`<label for="cloudSyncCode">Sync code — share only with trusted devices.</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
-      ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key — save privately; never share it.</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
-      ${s.conflicts.length?`<p class="form-text mb-0">Conflicting edits are preserved. Select Sync to review them.</p>`:''}
-      <div class="d-flex flex-wrap gap-2">${button('sync','Sync')}${button('disconnect','Disconnect')}${this.status.startsWith('Access revoked')||this.status.startsWith('Offline')?button('detach','Keep a local copy'):''}${s.identity.owner?button('takedown','Takedown'):''}</div>
-      <p class="form-text mb-0">Disconnect keeps notes on this device and leaves the cloud workspace intact. ${s.identity.owner?'Takedown permanently deletes the cloud workspace for all devices. ':''}Unused workspaces expire after 90 days of inactivity.</p></fieldset>`;
+    if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}
+      <p class="form-text mb-0">Not connected. Choose what you want to do.</p>
+      ${activationPanel('create')}${activationPanel('join')}${activationPanel('recover')}
+    </fieldset>`;
+    return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}
+      <p class="mb-0"><strong>Workspace linked</strong> · <span id="cloudConnectionStatus">${html(this.status)}</span></p>
+      <p class="form-text mb-0">Disconnect before creating, joining, or recovering a different workspace.</p>
+      ${s.pending.length||s.conflicts.length?`<p class="form-text mb-0">${s.pending.length} pending · ${s.conflicts.length} conflicts</p>`:''}
+      ${this.syncCode?`<label for="cloudSyncCode">Sync code · share only with trusted devices</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
+      ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key · save privately</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
+      <div class="d-flex flex-wrap gap-2">${button('reconnect','Reconnect')}${button('disconnect','Disconnect')}${s.conflicts.length?button('conflicts','Review conflicts'):''}${this.status.startsWith('Access revoked')||this.status.startsWith('Offline')?button('detach','Keep a local copy'):''}</div>
+      <p class="form-text mb-0">Disconnect keeps a local copy and leaves the cloud workspace intact.</p>
+      ${s.identity.owner?`<details class="sync-flow border rounded-5 p-3" data-cloud-flow="manage"><summary class="fw-medium">Workspace management</summary>
+        <div class="d-grid gap-2 mt-3"><p class="form-text mb-0">Replacing the sync code signs out paired devices. Deleting the cloud workspace removes it for everyone.</p>
+        <div class="d-flex flex-wrap gap-2">${button('newCode','Replace sync code')}${button('takedown','Delete cloud workspace')}</div></div></details>`:''}
+    </fieldset>`;
   }
+
   private async generateCode(){
     const result=await this.api<{token:string}>('tokens','POST',{});
     this.syncCode=result.token;
@@ -239,31 +269,38 @@ export class CloudSync{
       this.save(updated);
     }
   }
-  async action(action:string,local:AppData):Promise<void>{
-    if(!this.writer){this.notice(SYNC_TAB_NOTICE,true);return;}
-    if(this.busy)return;this.busy=true;
+  async action(action:string,local:AppData,credential=''):Promise<boolean>{
+    if(!this.writer){this.notice(SYNC_TAB_NOTICE,true);return false;}
+    if(this.busy)return false;
+    this.busy=true;
+    const wasActive=this.active;
     try{
-      if(action==='sync'){
-        if(!this.active){
-          const credential=(document.getElementById('cloudCredential') as HTMLInputElement|null)?.value.trim()||'';
-          const route=!credential||/^kc_[A-Za-z0-9_-]{43}$/.test(credential)?'workspaces':/^kp_[A-Za-z0-9_-]{43}$/.test(credential)?'pair':/^kr_[A-Za-z0-9_-]{43}$/.test(credential)?'recover':null;
-          if(!route)throw Error('Enter a valid creation, sync, or recovery code.');
-          if(route!=='workspaces'&&!window.confirm(route==='recover'?'Recover owner access? Previous owner sessions will be revoked. Existing local-only notes remain separate.':'Open this cloud workspace? Existing local-only notes remain separate.'))return;
-          const body=route==='workspaces'?(credential?{code:credential}:{}):route==='pair'?{token:credential}:{key:credential};
-          await this.adopt(await this.api<Identity>(route,'POST',body),local,route==='workspaces');
-          if(route==='workspaces')await this.generateCode();
-        }else{
-          this.resolveConflicts(local);
-          this.stop();void this.connect();
-          if(this.state?.identity.owner&&window.confirm('Generate a new sync code for another device? This revokes existing paired devices. Cancel keeps the existing code and only reconnects.'))await this.generateCode();
+      if(action==='create'||action==='join'||action==='recover'){
+        if(this.active)throw Error('Disconnect this workspace before setting up another one.');
+        const step=activation[action], code=credential.trim();
+        if(!new RegExp('^'+step.prefix+'[A-Za-z0-9_-]{43}$').test(code)){
+          throw Error('Enter a valid '+step.field.toLowerCase()+'.');
         }
+        if(action!=='create'&&!window.confirm(action==='recover'?'Recover owner access? Previous owner sessions will be revoked. Local-only notes stay separate.':'Join this workspace? Local-only notes stay separate.'))return false;
+        await this.adopt(await this.api<Identity>(step.route,'POST',{[step.key]:code}),local,action==='create');
+        if(action==='create')await this.generateCode();
+      }else if(action==='reconnect'){
+        if(!this.active)return false;
+        this.stop();void this.connect();
+      }else if(action==='conflicts'){
+        if(!this.active)return false;
+        this.resolveConflicts(local);
+      }else if(action==='newCode'){
+        if(!this.state?.identity.owner)throw Error('Only the workspace owner can replace its sync code.');
+        if(!window.confirm('Replace the sync code? This signs out existing paired devices.'))return false;
+        await this.generateCode();
       }else if(action==='disconnect'||action==='takedown'||action==='detach'){
-        const s=this.state;if(!s)return;
+        const s=this.state;if(!s)return false;
         const deleting=action==='takedown',localOnly=action==='detach';
         if(deleting&&!s.identity.owner)throw Error('Only the owner can take down a workspace.');
-        if(!window.confirm(deleting?'Permanently delete the cloud workspace for all devices? Notes on this device will be kept.':localOnly?'Keep a local copy and disconnect without contacting the old server? Its cloud workspace and device permissions will not change.':'Disconnect this device? Local notes will be kept and the cloud workspace will remain available.'))return;
+        if(!window.confirm(deleting?'Permanently delete the cloud workspace for all devices? Notes on this device will be kept.':localOnly?'Keep a local copy and disconnect without contacting the old server? Its cloud workspace and device permissions will not change.':'Disconnect this device? Local notes will be kept and the cloud workspace will remain available.'))return false;
         const key=deleting?window.prompt('Enter the owner recovery key to confirm permanent takedown.'):null;
-        if(deleting&&!key)return;
+        if(deleting&&!key)return false;
         // Keep the full journal, including conflicts and pending edits, before leaving.
         const original=load(),visible=this.project(original);
         const syncedIds=new Set([...s.confirmed.map(n=>n.noteId),...s.pending.map(n=>n.noteId)]);
@@ -276,7 +313,8 @@ export class CloudSync{
         if(!this.save(null))throw Error('Could not disconnect local cache');
         await writeSession('');this.session='';
       }
-    }catch(e){this.notice(e instanceof Error?e.message:'Cloud operation failed',true);}
+      return true;
+    }catch(e){this.notice(e instanceof Error?e.message:'Cloud operation failed',true);return wasActive!==this.active;}
     finally{this.busy=false;this.changed();}
   }
 }

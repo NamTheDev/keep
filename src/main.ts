@@ -175,6 +175,7 @@ function render():void {
   setText('#pageTitle',viewTitle());
   if(cloud){
     setText('#statusText',cloud.statusText);
+    setText('#cloudConnectionStatus',cloud.statusText);
     setText('#storageNotice',cloud.active?'Cloud workspace · saved edits sync automatically.':'Notes stay on this device.');
     const notice=$('#cloudTabNotice');
     if(notice){notice.textContent=cloud.tabNotice;notice.hidden=!cloud.tabNotice;}
@@ -367,7 +368,7 @@ function renameLabel(oldName:string):void {
 function execute(action:string,button:HTMLElement):void {
   const noteId=button.getAttribute('data-id')??'';
   const value=button.getAttribute('data-value')??'';
-  if(action.startsWith('cloud:')&&cloud){void cloud.action(action.slice(6),data).then(()=>{if(dialog==='settings')renderDialog();});return;}
+  if(action.startsWith('cloud:')&&cloud){runCloudAction(action.slice(6));return;}
   switch(action){
     case 'popup':openPopup(button.getAttribute('data-kind') as PopupKind,noteId,button);break;
     case 'view':setView(button.getAttribute('data-view') as View || 'notes');break;
@@ -429,6 +430,24 @@ function execute(action:string,button:HTMLElement):void {
   }
 }
 
+function runCloudAction(action:string, credential=''):void {
+  const open=$<HTMLDetailsElement>('details[data-cloud-flow][open]')?.dataset.cloudFlow;
+  void cloud?.action(action,data,credential).then(refresh=>{
+    if(!refresh||dialog!=='settings')return;
+    renderDialog();
+    if(open){
+      const details=$<HTMLDetailsElement>(`details[data-cloud-flow="${CSS.escape(open)}"]`);
+      if(details)details.open=true;
+    }
+  });
+}
+
+app.addEventListener('submit',event=>{
+  const form=event.target;
+  if(!(form instanceof HTMLFormElement)||!form.dataset.cloudActivation)return;
+  event.preventDefault();
+  runCloudAction(form.dataset.cloudActivation,String(new FormData(form).get('credential')??''));
+});
 app.addEventListener('click',event=>{
   if((event.target as Element).closest('.note-text a'))return;
   const button=(event.target as Element).closest<HTMLElement>('[data-action]');

@@ -7,7 +7,7 @@ The public deployment requires an owner-held workspace creation code. Pairing an
 
 ## Sync, Disconnect and Takedown
 
-Settings exposes Sync, Disconnect while connected, and owner-only Takedown. Sync creates, joins or reconnects to a private workspace. A recovery key restores owner access. Disconnect revokes the current device session without deleting the workspace; local notes and the detached journal are retained. Takedown requires the owner recovery key and deletes the cloud workspace for all devices, retaining a local copy on the initiating device. Conflicts and pending edits are retained in the detached journal; export JSON before leaving to retain a portable copy.
+Settings offers three separate activation paths while local-only: Create with a creation code, Join with a sync code, or Recover with an owner recovery key. While a workspace is linked, these options are unavailable. Disconnect and keep a local copy before linking another workspace. Reconnect is separate from owner-only sync-code replacement, which signs out paired devices. Owner-only Delete cloud workspace is under Workspace management. Disconnect revokes the current device session without deleting the workspace; local notes and the detached journal are retained. Deleting the cloud workspace requires the owner recovery key and deletes the cloud workspace for all devices, retaining a local copy on the initiating device. Conflicts and pending edits are retained in the detached journal; export JSON before leaving to retain a portable copy.
 
 ## Retention and maintenance
 
