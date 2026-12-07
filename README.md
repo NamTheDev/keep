@@ -8,16 +8,17 @@ See [AI_DISCLAIMER.md](AI_DISCLAIMER.md) for the full disclosure.
 
 ## Introduction
 
-A local-first browser notes app with a compact Catppuccin interface. Notes, checklists, labels, reminders and backups are managed locally, with optional accountless cloud sync. [Open keep](https://namthedev.github.io/keep/).
+Keep is a local-first browser app for notes, checklists, labels, reminders and JSON backups, with a compact Catppuccin interface. [Open Keep](https://namthedev.github.io/keep/). Local notes need no account or code.
+
+Cloud Sync is optional. In **Settings → Cloud Sync**, use a creation code to start a workspace, a sync code to join an existing workspace, or a recovery key to regain owner access. Disconnect the current workspace before linking another.
 
 ## Resources
 
 - [Usage and development](docs/PROJECT_GUIDE.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Cloud Sync](docs/CLOUD_SYNC.md)
 - [Credits](CREDITS.md)
 
 ## License
 
 Original project material is licensed under the [MIT License](LICENSE). Third-party attribution is documented in [CREDITS.md](CREDITS.md); Bootstrap retains its [own license](LICENSE.bootstrap).
-
-The canonical frontend is [GitHub Pages](https://namthedev.github.io/keep/). Sync is handled by a separate homeserver API; see [cloud synchronization](docs/CLOUD_SYNC.md).
