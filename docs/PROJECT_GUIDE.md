@@ -2,7 +2,7 @@
 
 **Website:** https://namthedev.github.io/keep/
 
-A local-first notes app with a compact, Catppuccin, dark-first Bootstrap 6-based interface. It runs in the browser and supports optional cloud synchronization through a separate homeserver API.
+A local-first notes app with a stock Bootstrap interface. It runs in the browser and supports optional cloud synchronization through a separate homeserver API.
 
 ## Using keep
 
@@ -16,7 +16,7 @@ Notes and settings stay in this browser's `localStorage`; no account is needed; 
 
 ## Design system
 
-Keep uses the Catppuccin Bootstrap design system: Source Sans 3, Material Symbols Rounded, fixed dark theme, compact spacing, 10px card rounding, hybrid tonal/outlined surfaces, and no UI animations. The theme and layout are maintained locally. The locally vendored Bootstrap 6.0.0-alpha.2 CSS loads before the shared override. Browser support requires Chrome/Edge 138, Firefox 147, or Safari 26. The icon font loads from Google Fonts, with sans-serif fallback; the favicon is a separate graphic.
+Keep uses the stock light palette, typography, and components of the locally vendored Bootstrap 6.0.0-alpha.2 stylesheet. Local CSS handles app layout and note colors. Browser support requires Chrome/Edge 138, Firefox 147, or Safari 26. Material Symbols Rounded loads from Google Fonts; the favicon is separate.
 
 ## Source organization
 

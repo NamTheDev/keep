@@ -1,8 +1,8 @@
 # Credits and design attribution
 
-## Catppuccin
+## Historical Catppuccin attribution
 
-The interface uses the Catppuccin Mocha and Latte palettes with Lavender accents. See the [upstream palette](https://github.com/catppuccin/palette).
+Earlier versions used the Catppuccin Mocha and Latte palettes with Lavender accents. The current interface uses Bootstrap defaults. See the [upstream palette](https://github.com/catppuccin/palette).
 
 MIT License
 

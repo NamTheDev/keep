@@ -8,7 +8,7 @@ See [AI_DISCLAIMER.md](AI_DISCLAIMER.md) for the full disclosure.
 
 ## Introduction
 
-Keep is a local-first browser app for notes, checklists, labels, reminders and JSON backups, with a compact Catppuccin interface. [Open Keep](https://namthedev.github.io/keep/). Local notes need no account or code.
+Keep is a local-first browser app for notes, checklists, labels, reminders and JSON backups, with stock Bootstrap styling. [Open Keep](https://namthedev.github.io/keep/). Local notes need no account or code.
 
 Cloud Sync is optional. In **Settings → Cloud Sync**, use a creation code to start a workspace, a sync code to join an existing workspace, or a recovery key to regain owner access. Disconnect the current workspace before linking another.
 

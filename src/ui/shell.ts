@@ -9,7 +9,7 @@ export function renderShell(icon:(name:string)=>string): string {
     <div class="workspace d-flex flex-grow-1 position-relative min-h-0 min-w-0">
       <section class="content-pane d-flex flex-column flex-grow-1 overflow-hidden min-h-0 min-w-0" aria-label="Notes">
         <div class="content-heading d-flex align-items-center justify-content-between">
-          <h1 class="page-title fw-medium m-0" id="pageTitle">All Notes</h1>
+          <h1 class="h4 m-0" id="pageTitle">All Notes</h1>
           <div class="content-actions d-flex flex-wrap align-items-center"><label class="search-box d-flex align-items-center gap-3 max-w-100">${icon('search')}<input type="search" id="searchInput" aria-label="Search notes" placeholder="Search notes..." autocomplete="off" class="form-control flex-grow-1 rounded-5 min-w-0"><button class="search-clear btn-text theme-secondary btn-sm btn rounded-5" id="clearSearch" data-action="clearSearch" aria-label="Clear search" hidden>×</button></label></div>
         </div>
         <div class="quick-bar card d-flex flex-row align-items-center rounded-6" id="quickBar" role="group" aria-label="Quick note">

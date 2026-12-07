@@ -1,33 +1,30 @@
-/* Keep layout and component exceptions. Shared design tokens: config.css. */
+/* App-only layout. Bootstrap provides the palette, typography and component styles. */
+:root{--content-gutter:20px;--content-gap:12px;--card-inset:14px}
+@media (width < 840px){:root{--content-gutter:12px}}
 html,body,#app{height:100%;min-width:320px}
 [hidden]{display:none!important}
-.btn,.btn-solid,.btn-outline,.btn-text,.btn-subtle,.form-control,.check,.nav-link{transition-duration:var(--motion-duration)}
-.form-control{--bs-control-border-color:var(--outline);--bs-control-font-size:var(--font-size)}
-.check{--bs-check-checked-bg:var(--primary);--bs-check-checked-border-color:var(--primary)}
-.ui-icon.material-symbols-rounded{font-size:var(--icon-size);line-height:1;filter:none}
+.ui-icon.material-symbols-rounded{font-size:1.25rem;line-height:1}
 
 .desktop{height:100dvh}
 
 .nav-btn.nav-link{min-height:40px}
-.nav-btn.nav-link.active,.nav-btn.nav-link:hover{background:var(--bs-primary-bg-subtle);color:var(--bs-primary-fg)}
 .content-heading{padding:12px var(--content-gutter);gap:var(--content-gap)}
-.page-title{font-size:var(--font-size-title);line-height:30px}
 .search-box{width:min(340px,100%)}
 .search-box .form-control{flex-basis:0}
 .quick-bar.is-editing{padding:10px var(--card-inset)}
 .quick-text{min-height:36px;resize:none}
 .quick-bar.is-editing .quick-text{min-height:42px;resize:vertical}
 .board-scroll{padding:8px var(--content-gutter) 24px}
-.board-label{margin:12px 0 8px;font-size:var(--font-size-small);letter-spacing:.04em}
+.board-label{margin:12px 0 8px;font-size:var(--bs-font-size-sm);letter-spacing:.04em}
 .note-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:var(--content-gap);align-items:start}
 .note-grid.is-list{grid-template-columns:minmax(0,500px)}
-.card{--bs-card-bg:var(--surface);--bs-card-border-color:var(--outline-soft);--bs-card-spacer-x:var(--card-inset);--bs-card-spacer-y:12px;--bs-card-cap-bg:transparent;--bs-card-body-gap:4px}
-.quick-bar{width:calc(100% - 2 * var(--content-gutter));max-width:500px;margin:0 auto 10px;padding:3px var(--card-inset);flex-shrink:0;--bs-card-bg:var(--base)}
+.note-window{--bs-card-spacer-x:var(--card-inset);--bs-card-spacer-y:.75rem}
+.quick-bar{width:calc(100% - 2 * var(--content-gutter));max-width:500px;margin:0 auto 10px;padding:3px var(--card-inset);flex-shrink:0}
 .note-window{width:100%;max-width:500px}
-.note-window:hover{border-color:var(--outline)}
+.note-window:hover{border-color:var(--bs-fg-3)}
 .note-titlebar{min-height:32px;padding:6px 12px 0}
 .note-paper{min-height:72px}
-.note-heading{font-size:var(--font-size-heading);overflow-wrap:anywhere}
+.note-heading{font-size:1rem;overflow-wrap:anywhere}
 .note-text{overflow-wrap:anywhere;overflow-x:auto;line-height:1.5}
 .note-text>*{margin:0 0 .5rem}
 .note-text>:last-child{margin-bottom:0}
@@ -37,33 +34,32 @@ html,body,#app{height:100%;min-width:320px}
 .note-text :is(h3,h4,h5,h6){font-size:1.05em}
 .note-text :is(ul,ol){padding-inline-start:1.4em}
 .note-text li>p{margin-bottom:.25rem}
-.note-text blockquote{border-inline-start:3px solid var(--outline);padding-inline-start:.65rem}
+.note-text blockquote{border-inline-start:3px solid var(--bs-fg-3);padding-inline-start:.65rem}
 .note-text blockquote>p:last-child{margin-bottom:0}
-.note-text :is(pre,code){background:var(--base);border-radius:var(--radius-control)}
+.note-text :is(pre,code){background:var(--bs-bg-1);border-radius:var(--bs-radius-4)}
 .note-text code{padding:.1em .25em;white-space:break-spaces}
 .note-text pre{padding:.5rem;overflow:auto;white-space:pre}
 .note-text pre code{padding:0;white-space:pre}
-.note-text a{color:var(--accent);text-decoration:underline}
 .note-text table{border-collapse:collapse;max-width:100%}
-.note-text :is(th,td){border:1px solid var(--outline-soft);padding:.25rem .4rem}
-.note-text hr{border:0;border-top:1px solid var(--outline);margin:.5rem 0}
+.note-text :is(th,td){border:1px solid var(--bs-border-color);padding:.25rem .4rem}
+.note-text hr{border:0;border-top:1px solid var(--bs-fg-3);margin:.5rem 0}
 .note-foot{padding:4px 10px 8px}
 .note-top-btn,.mini-tool{min-width:32px;min-height:32px;padding:4px}
 .note-top-btn.pinned{background:var(--bs-primary-bg-subtle);color:var(--bs-primary-fg)}
 .check-item.done{text-decoration:line-through;opacity:.6}
-.note-window[style] .note-paper,.dialog-paper[style]{background:color-mix(in srgb,var(--surface),var(--note-color,var(--surface)) 9%)}
-.note-window[style*="--note-color:#ffffff"] .note-paper,.dialog-paper[style*="--note-color:#ffffff"]{background:var(--surface)}
+.note-window[style] .note-paper,.dialog-paper[style]{background:color-mix(in srgb,var(--bs-bg-body),var(--note-color,var(--bs-bg-body)) 12%)}
+.note-window[style*="--note-color:#ffffff"] .note-paper,.dialog-paper[style*="--note-color:#ffffff"]{background:var(--bs-bg-body)}
 .status-bar{min-height:32px;padding:6px var(--content-gutter)}
-.popup.menu{position:absolute;z-index:1060;min-width:200px;max-width:min(94vw,420px);--bs-menu-bg:var(--raised)}
+.popup.menu{position:absolute;z-index:1060;min-width:200px;max-width:min(94vw,420px)}
 .palette-grid{grid-template-columns:repeat(4,1fr)}
-.swatch{width:32px;height:32px;border:2px solid var(--outline)}
-.swatch.selected{outline:2px solid var(--primary);outline-offset:2px}
-.dialog-backdrop{position:fixed;inset:0;background:var(--scrim);z-index:1040;padding:16px}
-.dialog-window.dialog[open]{--bs-dialog-bg:var(--raised);--bs-dialog-width:560px;--bs-dialog-border-color:var(--outline-soft);--bs-dialog-transition-duration:0s;position:relative;inset:auto;margin:0;padding:var(--pane-inset);width:min(100%,560px);max-height:90dvh;overflow:hidden;flex:none;transform:none;opacity:1;display:flex;flex-direction:column}
+.swatch{width:32px;height:32px;border:2px solid var(--bs-fg-3)}
+.swatch.selected{outline:2px solid var(--bs-primary-base);outline-offset:2px}
+.dialog-backdrop{position:fixed;inset:0;background:light-dark(#00000080,#000000a6);z-index:1040;padding:16px}
+.dialog-window.dialog[open]{position:relative;inset:auto;margin:0;padding:var(--bs-dialog-padding);width:min(100%,560px);max-height:90dvh;overflow:hidden;flex:none;transform:none;opacity:1;display:flex;flex-direction:column}
 .dialog-window.dialog.medium{width:min(100%,700px)}
-.dialog-paper{background:var(--surface)}
+.dialog-paper{background:var(--bs-bg-body)}
 .input-inline>.form-control,.editor-check-row>.form-control,.label-row>.form-control{min-width:0}
-.toast.show{--bs-toast-bg:var(--raised);--bs-toast-transition-duration:0s;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);z-index:1100;flex-direction:row;flex-wrap:nowrap}
+.toast.show{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);z-index:1100;flex-direction:row;flex-wrap:nowrap}
 @media (width < 840px){
   .content-heading{flex-wrap:wrap;padding:10px var(--content-gutter)}
   .content-actions{width:100%;min-width:0}
@@ -77,30 +73,25 @@ html,body,#app{height:100%;min-width:320px}
   .dialog-window.dialog[open]{max-height:96dvh}
 }
 
-/* Minimal visual treatment: quiet surfaces, accent only for actions and selection. */
-.btn-outline.theme-secondary{--bs-btn-border-color:var(--outline-soft)}
-.btn-text.theme-secondary{--bs-btn-color:var(--muted)}
-.btn-text.theme-secondary:hover{color:var(--bs-primary-fg)}
 .quick-title,.quick-text{--bs-control-bg:transparent;--bs-control-border-width:0;--bs-control-box-shadow:none}
-:where(button,a,input,textarea,select,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:where(button,a,input,textarea,select,[tabindex]):focus-visible{outline:2px solid var(--bs-primary-base);outline-offset:2px}
 
 /* Long settings sections scroll inside the dialog instead of covering its footer. */
 .dialog-window .dialog-body{flex:1 1 auto;min-height:0;overflow:auto}
 .dialog-window .dialog-header,.dialog-window .dialog-footer{flex-shrink:0;position:relative}
 
-/* Explicit error state: Catppuccin red with dark, high-contrast text. */
-.toast.show.toast-error{top:max(12px,calc(env(safe-area-inset-top) + 8px));bottom:auto;--bs-toast-bg:var(--error);background:var(--error);color:var(--base);border-color:var(--error)}
-.toast-error .btn{color:var(--base);border-color:var(--base);--bs-btn-color:var(--base);--bs-btn-border-color:var(--base)}
+/* Keep error notifications at the top and use the Bootstrap danger palette. */
+.toast.show.toast-error{top:max(12px,calc(env(safe-area-inset-top) + 8px));bottom:auto;--bs-toast-bg:var(--bs-danger-bg-subtle);--bs-toast-color:var(--bs-danger-fg-emphasis);--bs-toast-border-color:var(--bs-danger-border)}
 .toast.show>span{min-width:0;overflow-wrap:anywhere}
 .toast.show>button{flex-shrink:0}
 
 #navRoot{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 12px}
 #navRoot .nav-link{white-space:nowrap}
-#navRoot .nav-count{font-size:var(--font-size-small)}
+#navRoot .nav-count{font-size:var(--bs-font-size-sm)}
 .nav-disclosure[open]{flex-basis:100%}
 @media(max-width:600px){#storageNotice{display:none}}
 
 .note-foot [data-action="delete"]{margin-inline-start:8px}
-.note-foot [data-action="delete"]:is(:hover,:focus-visible),.note-foot [data-action="deleteForever"]:is(:hover,:focus-visible){color:#f38ba8!important}
+.note-foot [data-action="delete"]:is(:hover,:focus-visible),.note-foot [data-action="deleteForever"]:is(:hover,:focus-visible){color:var(--bs-danger-fg)!important}
 
 .sync-flow>summary{cursor:pointer}

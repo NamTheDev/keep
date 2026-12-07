@@ -24,23 +24,17 @@ with sync_playwright() as p:
     assert page.locator(".header-description").inner_text() == "Local-first notes"
     assert page.locator(".marquee-track, .marquee-toggle, .header-links").count() == 0
     assert page.locator("#navRoot").is_visible()
-    def assert_theme_signal(expected):
-        signal=page.evaluate("""() => ({
+    def assert_stock_theme(target):
+        assert target.evaluate("""() => ({
           meta:document.querySelector('meta[name="color-scheme"]')?.content,
-          root:document.documentElement.dataset.theme,
+          root:document.documentElement.dataset.bsTheme,
           computed:getComputedStyle(document.documentElement).colorScheme,
           browser:document.querySelector('meta[name="theme-color"]')?.content,
-          locked:!!document.querySelector('meta[name="darkreader-lock"]')
-        })""")
-        assert signal == {
-          'meta':expected, 'root':expected, 'computed':expected,
-          'browser':'#1e1e2e' if expected=='dark' else '#eff1f5', 'locked':False
-        }, signal
-    assert_theme_signal('dark')
-    assert page.locator('html').get_attribute('data-bs-theme') == 'dark'
+          brandAccent:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+        })""")=={'meta':'light','root':'light','computed':'light','browser':'#ffffff','brandAccent':''}
+    assert_stock_theme(page)
     assert page.locator('link[href="./bootstrap.min.css"]').count() == 1
-    assert page.locator('link[href^="./config.css"]').count() == 1
-    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#b4befe'
+    assert page.locator('link[href^="./config.css"], script[src="./theme-signal.js"]').count() == 0
     expect(page.locator('.note-window')).to_have_count(0)
     expect(page.get_by_text('An empty and depressing workspace...',exact=True)).to_be_visible()
     assert page.locator('[data-action="reset"]').count()==0
@@ -57,7 +51,7 @@ with sync_playwright() as p:
     assert page.locator('.material-symbols-rounded').count() > 12
     assert page.locator('#navRoot .ui-icon').first.evaluate('(e)=>e.textContent.trim().length>0')
     assert page.locator('.toolbar, .menu-bar').count() == 0
-    # Shared design spacing contract: keep and clipboard must agree on these values.
+    # Keep the note board geometry after the palette change.
     spacing=page.evaluate("""() => {
       const root=getComputedStyle(document.documentElement);
       const style=(s)=>getComputedStyle(document.querySelector(s));
@@ -78,30 +72,27 @@ with sync_playwright() as p:
     assert page.locator('#navRoot [data-action="settings"]').is_visible()
     visual=page.evaluate("""() => {
       const style=s=>getComputedStyle(document.querySelector(s));
-      return {bg:style('.desktop').backgroundColor,
+      return {
+        bg:style('.desktop').backgroundColor,
         surface:style('.note-window').backgroundColor,
-        radius:style('.note-window').borderRadius,
-        shadow:style('.main-window').boxShadow,
         font:style('body').fontFamily,
-        animation:style('.chrome-btn').animationDuration,
-        transition:style('.chrome-btn').transitionDuration}
+        primary:style('[data-action="newNote"]').backgroundColor,
+        primaryClass:document.querySelector('[data-action="newNote"]').classList.contains('theme-primary')
+      };
     }""")
-    assert visual['bg']=='rgb(30, 30, 46)',visual
-    assert visual['surface']=='rgb(24, 24, 37)',visual
-    assert visual['radius']=='8px',visual
-    assert visual['shadow']=='none',visual
-    assert 'Source Sans 3' in visual['font'],visual
-    assert visual['animation']=='0s' and visual['transition']=='0s',visual
-    page.screenshot(path=str(results/'desktop-dark.png'),full_page=True)
+    assert visual['bg'] == visual['surface'] == 'rgb(255, 255, 255)', visual
+    assert 'BlinkMacSystemFont' in visual['font'] and 'Source Sans 3' not in visual['font'], visual
+    assert visual['primaryClass'] and visual['primary'] == 'oklch(0.6 0.24 240)', visual
+    page.screenshot(path=str(results/'desktop-bootstrap.png'),full_page=True)
     page.locator('[data-action="settings"]').first.click()
     assert page.locator('input[data-action="toggleDarkMode"]').count() == 0
     page.locator('[data-action="closeDialog"]').last.click()
     page.evaluate("""() => {
       const data=JSON.parse(localStorage.getItem('notekeep98-v1') || '{}');
-      localStorage.setItem('notekeep98-v1',JSON.stringify({...data,dark:false}));
+      localStorage.setItem('notekeep98-v1',JSON.stringify({...data,dark:true}));
     }""")
     page.reload(wait_until='load')
-    assert_theme_signal('dark')
+    assert_stock_theme(page)
     # Quick note is a genuine textarea, directly editable without a modal.
     quick=page.locator('#quickNoteText')
     assert quick.evaluate('(e)=>e.tagName')=='TEXTAREA'
@@ -144,7 +135,7 @@ with sync_playwright() as p:
           return [css.borderTopLeftRadius, css.borderTopRightRadius,
                   css.borderBottomLeftRadius, css.borderBottomRightRadius];
         }""")
-        expected = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--radius-control').trim()")
+        expected = '8px' # Stock Bootstrap rounded-5
         assert radii == [expected] * 4, radii
     assert_search_radius()
     page.locator('#searchInput').fill('QA Note 98')
@@ -321,14 +312,14 @@ with sync_playwright() as p:
     assert mobile.locator('.taskbar').count()==0
     assert mobile.locator('#sidebar').count()==0
     assert mobile.locator('.brand-name').inner_text()=='namchill235 / keep'
-    assert mobile.locator('#desktop').evaluate('(e)=>e.classList.contains("dark-mode")')
+    assert_stock_theme(mobile)
     icon_filter=mobile.locator('#navRoot .ui-icon').first.evaluate('(e)=>getComputedStyle(e).filter')
     assert icon_filter == 'none', icon_filter
     mobile.locator('#navRoot [data-action="settings"]').click()
     backdrop=mobile.locator('.dialog-backdrop').evaluate('(e)=>getComputedStyle(e).backgroundColor')
-    assert backdrop=='rgba(17, 17, 27, 0.75)',backdrop
+    assert backdrop=='rgba(0, 0, 0, 0.5)',backdrop
     mobile.locator('.dialog-window [data-action="closeDialog"]').last.click()
-    mobile.screenshot(path=str(results/'mobile-dark.png'),full_page=True)
+    mobile.screenshot(path=str(results/'mobile-bootstrap.png'),full_page=True)
     mobile.reload(wait_until='load')
     mobile.locator('#navRoot [data-action="settings"]').click()
     assert mobile.locator('input[data-action="toggleDarkMode"]').count() == 0

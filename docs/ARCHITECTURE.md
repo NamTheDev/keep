@@ -11,7 +11,6 @@
 - `src/ui/icons.ts` — Material Symbols Rounded semantic icon mapping.
 - `src/ui/quick-composer.ts` — standalone quick-composer DOM behavior.
 - `src/utils/format.ts` — safe HTML escaping and date/time formatting.
-- `src/config.css` — locally maintained design configuration.
 - `src/bootstrap.min.css` — vendored Bootstrap 6 stylesheet.
 - `src/style.css` — application-specific layout and component styling.
 - `scripts/build.ts` — Bun JS bundling and versioned CSS/JS output.
@@ -22,7 +21,7 @@ Do not make pure note helpers depend on the UI coordinator. Keep storage format 
 
 ## Verification
 
-Run `bun run typecheck`, `bun run build`, and the Playwright UI workflow. Existing note editing, search, labels, import/export, checklist, reminders, archive/trash, keyboard shortcuts, fixed native dark theme and mobile navigation must survive.
+Run `bun run typecheck`, `bun run build`, and the Playwright UI workflow. Existing note editing, search, labels, import/export, checklist, reminders, archive/trash, keyboard shortcuts, stock Bootstrap light styling and mobile navigation must survive.
 
 ## Navigation and typography
 
@@ -30,7 +29,7 @@ Keep uses a fixed top navigation instead of a sidebar or mobile drawer. It group
 
 ## Bootstrap-first styling
 
-Minimize custom CSS. Use native components and existing utilities directly in static and generated markup; shared theme values remain in config.css. Remaining local styles cover application-specific responsive geometry, component token overrides, dynamic colors where applicable, compact touch controls, dialogs, and interaction states that existing utilities cannot directly preserve. Avoid reintroducing generic layout or appearance rules.
+Minimize custom CSS. Use native components and existing utilities directly in static and generated markup; the vendored stylesheet supplies the default colors, type, and component appearance. Local styles cover responsive layout, note colors, compact touch targets, and custom dialog geometry. Avoid reintroducing generic layout or appearance rules.
 
 The frontend TypeScript configuration rejects unused local variables and parameters. Keep compatibility storage keys, current theme signals and shared vendored assets intact; the live cloud flow is exercised by dedicated transport and browser tests.
 

@@ -4,7 +4,7 @@ const port = Number(Bun.env.PORT || 3000);
 const production = Bun.env.NODE_ENV === "production";
 const root = import.meta.dir;
 const cloud = Bun.env.KEEP_CLOUD_ENABLED==='true' ? createCloud(Bun.env.KEEP_DATABASE_PATH||'/data/keep.sqlite',Bun.env.KEEP_ORIGIN||'',Number(Bun.env.KEEP_MAX_WORKSPACES||5),Bun.env.KEEP_RESET_ID||'',Bun.env.KEEP_CREATE_KEY_HASH||'') : null;
-const staticPaths=new Set(['/','/index.html','/app.js','/bootstrap.min.css','/config.css','/style.css','/shell.css','/theme-signal.js','/favicon.svg','/sync-storage-test.js']);
+const staticPaths=new Set(['/','/index.html','/app.js','/bootstrap.min.css','/style.css','/shell.css','/favicon.svg','/sync-storage-test.js']);
 const mime = (path: string) => path.endsWith('.js') ? 'text/javascript; charset=utf-8' : path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.html') ? 'text/html; charset=utf-8' : path.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream';
 
 Bun.serve({
@@ -28,7 +28,7 @@ Bun.serve({
     }
     const target = production
       ? (path === '/' ? `${root}/dist/index.html` : `${root}/dist${path}`)
-      : (path === '/' ? `${root}/index.html` : path === '/bootstrap.min.css' ? `${root}/src/bootstrap.min.css` : path === '/config.css' ? `${root}/src/config.css` : path === '/style.css' || path === '/shell.css' ? `${root}/src${path}` : path === '/theme-signal.js' ? `${root}/theme-signal.js` : path === '/favicon.svg' ? `${root}/node_modules/lucide-static/icons/notebook-pen.svg` : `${root}/index.html`);
+      : (path === '/' ? `${root}/index.html` : path === '/bootstrap.min.css' ? `${root}/src/bootstrap.min.css` : path === '/style.css' || path === '/shell.css' ? `${root}/src${path}` : path === '/favicon.svg' ? `${root}/node_modules/lucide-static/icons/notebook-pen.svg` : `${root}/index.html`);
     const file = Bun.file(target);
     if (!await file.exists()) return new Response('Not found', {status:404});
     if(cloud&&(path==='/'||path==='/index.html'))return new Response((await file.text()).replace('</head>','<meta name="keep-cloud" content="enabled"></head>'),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' "+(Bun.env.KEEP_ORIGIN||'').replace(/^http/,'ws')+"; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
