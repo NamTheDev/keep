@@ -63,6 +63,14 @@ with sync_playwright() as p:
     footer=page.locator('.note-window .note-foot')
     assert footer.locator('button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==[
         'Edit note','Change color','Add reminder','Edit labels','Archive','Duplicate note','Move to Recycle Bin']
+    def assert_danger_outline(target):
+        assert target.evaluate("""button => {
+          const theme=getComputedStyle(button);
+          const danger=theme.getPropertyValue('--bs-danger-fg').trim();
+          return danger && theme.getPropertyValue('--bs-btn-color').trim()===danger;
+        }""")
+    assert_danger_outline(footer.get_by_role('button',name='Move to Recycle Bin',exact=True))
+    assert not footer.get_by_role('button',name='Archive',exact=True).evaluate("e => e.classList.contains('theme-danger')")
     assert page.locator('[data-kind="more"]').count()==0
     assert page.locator('.material-symbols-rounded').count() > 12
     assert page.locator('#navRoot .ui-icon').first.evaluate('(e)=>e.textContent.trim().length>0')
@@ -228,9 +236,12 @@ with sync_playwright() as p:
     expect(card).to_have_count(1)
     assert card.locator('.note-foot button').evaluate_all("(nodes)=>nodes.map(n=>n.getAttribute('aria-label'))")==['Restore','Delete permanently']
     permanent=card.get_by_role('button',name='Delete permanently',exact=True)
+    assert_danger_outline(permanent)
     for key in ('Enter','Escape'):
         permanent.click()
         expect(page.get_by_role('button',name='Cancel',exact=True)).to_be_focused()
+        assert page.get_by_role('button',name='Continue',exact=True).evaluate("e => e.classList.contains('theme-danger')")
+        assert not page.get_by_role('button',name='Cancel',exact=True).evaluate("e => e.classList.contains('theme-danger')")
         page.keyboard.press(key)
         expect(card).to_have_count(1)
         expect(permanent).to_be_focused()
@@ -354,6 +365,7 @@ with sync_playwright() as p:
         mobile_card=mobile.locator('.note-window').filter(has_text='Mobile card fixture')
         expect(mobile_card.get_by_role('button',name='Duplicate note',exact=True)).to_be_visible()
         expect(mobile_card.get_by_role('button',name='Move to Recycle Bin',exact=True)).to_be_visible()
+        assert_danger_outline(mobile_card.get_by_role('button',name='Move to Recycle Bin',exact=True))
         assert mobile_card.evaluate("""(card)=>{
           const bounds=card.getBoundingClientRect();
           return [...card.querySelectorAll('.note-foot button')].every(b=>{

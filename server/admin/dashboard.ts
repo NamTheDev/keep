@@ -23,7 +23,7 @@ function render(data:Overview,challengeFor:(id:string)=>string){
     cell(w.linkedDevices),cell(w.notes),cell(utc(w.expiresAt)),cell(w.expiresAt<=data.now?'Pending cleanup':'Retained'),
     '<td><form method="POST" action="'+DELETE_PATH+'"><input type="hidden" name="id" value="'+esc(w.id)+'">'+
     '<input type="hidden" name="challenge" value="'+esc(challengeFor(w.id))+'">'+
-    '<button class="btn btn-outline-danger btn-sm" type="submit" aria-label="Delete server copy for workspace '+esc(w.id)+'">Delete server copy</button></form></td>',
+    '<button class="btn btn-outline theme-danger btn-sm" type="submit" aria-label="Delete server copy for workspace '+esc(w.id)+'">Delete server copy</button></form></td>',
   ]));
   const sessions=data.sessions.map(s=>row([mono(s.ref),mono(s.workspaceId),cell(s.role),cell(utc(s.firstLinkedAt)),cell(utc(s.lastAuthenticatedAt)),cell(s.status)]));
   return page('Keep Sync Administration','<h1 class="h2">Keep Sync Administration</h1>'+
@@ -59,7 +59,7 @@ export function configureAdmin(ownerLogin:string,origin:string,overview:()=>Over
     return expires+'.'+sign(id,expires).toString('hex');
   };
   const mistake=(message:string,status:number)=>html(page('Workspace not deleted',
-    '<h1 class="h2">Workspace not deleted</h1><p role="alert">'+esc(message)+'</p><a href="/">Back to workspaces</a>'),status);
+    '<h1 class="h2">Workspace not deleted</h1><p class="alert theme-danger" role="alert">'+esc(message)+'</p><a href="/">Back to workspaces</a>'),status);
   return async (req:Request)=>{
     if(req.headers.get('tailscale-user-login')!==ownerLogin)return new Response('Forbidden',{status:403,headers});
     const url=new URL(req.url),path=url.pathname,head=req.method==='HEAD';

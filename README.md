@@ -19,6 +19,10 @@ Cloud Sync is optional. In **Settings → Cloud Sync**, use a single-use creatio
 - [Cloud Sync](docs/CLOUD_SYNC.md)
 - [Credits](CREDITS.md)
 
+## Interface conventions
+
+Destructive actions, including disconnecting sync, revoking pairing access, and deleting notes or cloud workspaces, use Bootstrap’s stock danger styling. Error messages also use danger colors; labels and icons distinguish actions even without color. Cancel, Restore, Reconnect, and Dismiss keep their normal styling.
+
 ## License
 
 Original project material is licensed under the [MIT License](LICENSE). Third-party attribution is documented in [CREDITS.md](CREDITS.md); Bootstrap retains its [own license](LICENSE.bootstrap).

@@ -14,7 +14,7 @@ type State={undoPending?:UndoPending;identity:Identity;cursor:number;confirmed:R
 type Snapshot={workspaceRevision:number;notes:RevisionedNote[]};
 type Frame=ServerMessage|{type:'ready';targetedUndo?:boolean}|{type:'resumed'|'resync'|'pong'};
 const metadata=(labels:string[]):Note=>({...blankNote(),id:META,labels,createdAt:'1970-01-01T00:00:00.000Z',updatedAt:'1970-01-01T00:00:00.000Z'});
-const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='reconnect'?'primary btn-solid theme-primary' :action==='takedown'?'btn-outline theme-secondary fg-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
+const button=(action:string,label:string)=>`<button class="chrome-btn ${action==='reconnect'?'primary btn-solid theme-primary' :['disconnect','takedown','detach','newCode'].includes(action)?'btn-outline theme-danger':'btn-outline theme-secondary'} btn rounded-5" data-action="cloud:${action}">${html(label)}</button>`;
 const activation = {
   create: {label:'Create a workspace', field:'Creation code', prefix:'kc_', route:'workspaces', key:'code', submit:'Create workspace', detail:'Get a single-use creation code from NamBot with /keep-code. It expires in 10 minutes. Local notes on this device are copied into your new workspace.'},
   join: {label:'Join a workspace', field:'Sync code', prefix:'kp_', route:'pair', key:'token', submit:'Join workspace', detail:'Use the sync code shared by the workspace owner. Your existing local notes stay separate.'},

@@ -15,6 +15,8 @@ def settings(page, active=False):
     if active:
         expect(group.get_by_role("button",name="Disconnect",exact=True)).to_be_visible()
         expect(group.get_by_text("Disconnect before creating",exact=False)).to_be_visible()
+        assert group.get_by_role("button",name="Disconnect",exact=True).evaluate("e => e.classList.contains('theme-danger')")
+        assert not group.get_by_role("button",name="Reconnect",exact=True).evaluate("e => e.classList.contains('theme-danger')")
     return group
 
 def activation(page,mode):
@@ -58,6 +60,11 @@ with sync_playwright() as p:
     error=waiting.locator(".toast-error")
     expect(error).to_contain_text("Another Keep tab is handling sync")
     assert error.bounding_box()["y"] < 64
+    assert error.evaluate("""e => {
+      const style=getComputedStyle(e);
+      return style.getPropertyValue('--bs-toast-bg').trim()===style.getPropertyValue('--bs-danger-bg-subtle').trim();
+    }""")
+    assert not error.get_by_role('button',name='Dismiss message').evaluate("e => e.classList.contains('theme-danger')")
     primary.close()
     expect(waiting.locator("#cloudTabNotice")).to_be_hidden()
     form.get_by_label("Creation code",exact=True).fill("invalid-for-test")
@@ -105,6 +112,8 @@ with sync_playwright() as p:
         expect(group.get_by_role("button",name="Reconnect",exact=True)).to_be_visible()
         expect(group.get_by_role("button",name="Disconnect",exact=True)).to_be_visible()
         expect(group.get_by_text("Disconnect before creating",exact=False)).to_be_visible()
+        assert group.get_by_role("button",name="Disconnect",exact=True).evaluate("e => e.classList.contains('theme-danger')")
+        assert not group.get_by_role("button",name="Reconnect",exact=True).evaluate("e => e.classList.contains('theme-danger')")
         page.get_by_role("button",name="OK",exact=True).click()
     a.locator("#quickNoteText").fill("Owner sync integration")
     a.locator("#quickActions").get_by_role("button",name="Save note",exact=True).click()

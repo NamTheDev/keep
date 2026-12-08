@@ -87,6 +87,7 @@ test('owner-only dashboard lists safe metadata, never credentials or note conten
     expect(body).not.toContain('inactivity policy');
     expect(body).toContain('Last successful sync');
     expect(body).toContain('Session reference');
+    expect(body).toContain('btn btn-outline theme-danger');
     for(const secret of [w.secret,w.recoveryKey,w.deviceId,guest.deviceId,guest.secret,pairing.token,digest,n.title])
       expect(body).not.toContain(secret);
   }finally{db.close();}
