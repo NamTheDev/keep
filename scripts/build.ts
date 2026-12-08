@@ -21,7 +21,11 @@ const cssHash=fingerprint(css),appHash=fingerprint(appBytes);
 const template=await Bun.file(`${root}index.html`).text();
 const apiBase=Bun.env.KEEP_API_BASE||'';
 if(apiBase&&!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(apiBase)&&!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(apiBase))throw Error('Invalid KEEP_API_BASE');
-const html=(apiBase?template.replace('</head>',`<meta name="keep-cloud" content="${apiBase}"></head>`):template)
+const publishedDays=Bun.env.KEEP_PUBLISHED_RETENTION_DAYS||'';
+if(publishedDays&&(!apiBase||!['30','90'].includes(publishedDays)))throw Error('KEEP_PUBLISHED_RETENTION_DAYS requires KEEP_API_BASE and must be 30 or 90');
+const cloudMeta=apiBase?'<meta name="keep-cloud" content="'+apiBase+'">':'';
+const retentionMeta=publishedDays?'<meta name="keep-published-retention-days" content="'+publishedDays+'">':'';
+const html=template.replace('</head>',cloudMeta+retentionMeta+'</head>')
   .replace('src="./theme.js"',`src="./theme.js?v=${fingerprint(theme)}"`)
   .replace('href="./shell.css"',`href="./shell.css?v=${fingerprint(shell)}"`)
   .replace('href="./style.css"',`href="./style.css?v=${cssHash}"`)

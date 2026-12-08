@@ -25,6 +25,15 @@ def activation(page,mode):
 
 with sync_playwright() as p:
     browser=p.chromium.launch()
+    # A blocked policy request should still show the build's published value, even on mobile.
+    fallback=browser.new_page(viewport={"width":390,"height":844})
+    fallback.route("**/api/v1/retention",lambda route:route.abort())
+    fallback.goto(URL)
+    if fallback.locator('meta[name="keep-published-retention-days"][content="90"]').count():
+        expect(fallback.locator("#workspaceRetentionNotice")).to_contain_text("90 days without authenticated activity")
+        settings(fallback)
+        expect(fallback.locator("#cloudRetentionNotice")).to_contain_text("90 days without authenticated activity")
+    fallback.close()
     # One browser profile may hold only one sync lock; the waiting tab takes over on close.
     lock_context=browser.new_context(viewport={"width":390,"height":844})
     primary=lock_context.new_page()

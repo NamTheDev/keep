@@ -51,9 +51,8 @@ export class CloudSync{
   private busy=false;
   private epoch=0;
   private session='';
-  private retentionDays:30|90|null=null;
-  private retentionActivity='activity';
-  constructor(private changed:()=>void,private notice:(message:string,error?:boolean)=>void,private apiBase:string){
+  constructor(private changed:()=>void,private notice:(message:string,error?:boolean)=>void,private apiBase:string,
+    private retentionDays:30|90|null=null){
     this.reload();
   }
   get active(){return !!this.state;}
@@ -73,7 +72,7 @@ export class CloudSync{
     catch{this.state=null;}
   }
   get retentionNotice(){
-    const duration=this.retentionDays===null?'a period of inactivity':this.retentionDays+' days without '+this.retentionActivity;
+    const duration=this.retentionDays===null?'a period of inactivity':this.retentionDays+' days without '+(this.retentionDays===30?'successful sync':'authenticated activity');
     return 'Cloud sync: After '+duration+', Keep deletes the homeserver copy and stops syncing. Local notes and exports stay.';
   }
   private async refreshRetention(){
@@ -82,12 +81,12 @@ export class CloudSync{
       if(!response.ok)return;
       const {days,activity}=await response.json() as {days:unknown;activity:unknown};
       if(days===30&&activity==='successful-sync'){
-        this.retentionDays=30;this.retentionActivity='successful sync';
+        this.retentionDays=30;
       }else if(days===90&&activity==='authenticated-device'){
-        this.retentionDays=90;this.retentionActivity='authenticated activity';
+        this.retentionDays=90;
       }else return;
       document.querySelectorAll('[data-cloud-retention]').forEach(notice=>{notice.textContent=this.retentionNotice;});
-    }catch{/* The generic notice remains when offline or on an older API. */}
+    }catch{/* The published default (or generic policy) remains when the API cannot be reached. */}
   }
   start(){
     void this.refreshRetention();

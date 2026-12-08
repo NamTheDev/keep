@@ -26,6 +26,7 @@ jobs:
       - name: Type-check and build
         env:
           KEEP_API_BASE: ${{ vars.KEEP_API_BASE || 'https://homeserver.tailbf4657.ts.net:10000' }}
+          KEEP_PUBLISHED_RETENTION_DAYS: ${{ vars.KEEP_PUBLISHED_RETENTION_DAYS || '30' }}
         run: |
           bun run typecheck
           bun test

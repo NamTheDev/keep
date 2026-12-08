@@ -22,7 +22,8 @@ interface PopupState { kind: PopupKind; target: string | null; anchor: HTMLEleme
 
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document): T | null => root.querySelector<T>(selector);
 const cloudConfig=document.querySelector<HTMLMetaElement>('meta[name="keep-cloud"]')?.content;
-const cloud:CloudSync|null=cloudConfig?new CloudSync(()=>{data=cloud?.project(load())??load();render();},(message,error)=>notify(message,error),cloudConfig==='enabled'?location.origin:cloudConfig):null;
+const publishedDays=document.querySelector<HTMLMetaElement>('meta[name="keep-published-retention-days"]')?.content;
+const cloud:CloudSync|null=cloudConfig?new CloudSync(()=>{data=cloud?.project(load())??load();render();},(message,error)=>notify(message,error),cloudConfig==='enabled'?location.origin:cloudConfig,publishedDays==='30'?30:publishedDays==='90'?90:null):null;
 let data: AppData = cloud?.project(load())??load();
 let view: View = 'notes';
 let search = '';

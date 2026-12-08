@@ -76,7 +76,7 @@ jobs:
           KEEP_RETENTION_DAYS: "30"
         run: |
           set -euo pipefail
-          KEEP_API_BASE=http://127.0.0.1:3010 bun run build
+          KEEP_PUBLISHED_RETENTION_DAYS=90 KEEP_API_BASE=http://127.0.0.1:3010 bun run build
           mkdir -p /tmp/keep-cloud-pages/keep
           cp -a dist/. /tmp/keep-cloud-pages/keep/
           python -m http.server 3011 --bind 127.0.0.1 --directory /tmp/keep-cloud-pages > /tmp/keep-cloud-pages.log 2>&1 &
