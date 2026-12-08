@@ -21,6 +21,8 @@ Cloud Sync is optional. In **Settings → Cloud Sync**, use a single-use creatio
 
 ## Interface conventions
 
+Keep always uses stock Bootstrap Dark, with no theme switch.
+
 Destructive actions, including disconnecting sync, revoking pairing access, and deleting notes or cloud workspaces, use Bootstrap’s stock danger styling. Error messages also use danger colors; labels and icons distinguish actions even without color. Cancel, Restore, Reconnect, and Dismiss keep their normal styling.
 
 ## License

@@ -6,7 +6,7 @@ A local-first notes app with a stock Bootstrap interface. It runs in the browser
 
 ## Using keep
 
-Keep starts in Dark. Choose Light under **Settings → Appearance → Theme**. The choice is saved in this browser, separately from note backups and cloud sync.
+Keep always uses stock Bootstrap Dark, regardless of the browser’s system theme. Its native dark theme is signaled in the document head, including Dark Reader’s Dynamic-mode opt-out.
 
 Use the quick composer to capture notes; create notes/checklists, switch grid/list view, manage backups and open Settings from the navigation. Search stays next to the current view title. The top navigation includes All Notes, Reminders, Archive, Recycle Bin, Labels, and Data & help. Controls wrap on narrow screens.
 

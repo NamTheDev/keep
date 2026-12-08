@@ -12,8 +12,9 @@ if (!build.success) {
   for (const log of build.logs) console.error(log);
   process.exit(1);
 }
+const retiredTheme=Bun.file(root+'dist/theme.js');
+if(await retiredTheme.exists())await retiredTheme.delete();
 const shell=await Bun.file(`${root}src/shell.css`).text();
-const theme=await Bun.file(`${root}src/theme.js`).text();
 const css=await Bun.file(`${root}src/style.css`).text();
 const appBytes=new Uint8Array(await Bun.file(`${root}dist/app.js`).arrayBuffer());
 const fingerprint=(input:string|Uint8Array):string=>createHash('sha256').update(input).digest('hex').slice(0,12);
@@ -26,16 +27,14 @@ if(publishedDays&&(!apiBase||!['30','90'].includes(publishedDays)))throw Error('
 const cloudMeta=apiBase?'<meta name="keep-cloud" content="'+apiBase+'">':'';
 const retentionMeta=publishedDays?'<meta name="keep-published-retention-days" content="'+publishedDays+'">':'';
 const html=template.replace('</head>',cloudMeta+retentionMeta+'</head>')
-  .replace('src="./theme.js"',`src="./theme.js?v=${fingerprint(theme)}"`)
   .replace('href="./shell.css"',`href="./shell.css?v=${fingerprint(shell)}"`)
   .replace('href="./style.css"',`href="./style.css?v=${cssHash}"`)
   .replace('src="./app.js"',`src="./app.js?v=${appHash}"`);
 const baseFavicon=await Bun.file(`${root}node_modules/lucide-static/icons/notebook-pen.svg`).text();
 const adaptiveFavicon=baseFavicon.replace(/(<svg\b[^>]*>)/, (tag)=>tag+
-  '<style>:root{color:#252525}@media (prefers-color-scheme:dark){:root{color:#f1f1f1}}</style>');
+  '<style>:root{color:#f1f1f1}</style>');
 await Promise.all([
   Bun.write(`${root}dist/index.html`,html),
-  Bun.write(`${root}dist/theme.js`,theme),
   Bun.write(`${root}dist/style.css`,css),
   Bun.write(`${root}dist/shell.css`,shell),
   Bun.write(`${root}dist/bootstrap.min.css`,await Bun.file(`${root}src/bootstrap.min.css`).text()),

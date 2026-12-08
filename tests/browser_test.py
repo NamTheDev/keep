@@ -24,7 +24,7 @@ with sync_playwright() as p:
     assert page.locator(".header-description").inner_text() == "Local-first notes"
     assert page.locator(".marquee-track, .marquee-toggle, .header-links").count() == 0
     assert page.locator("#navRoot").is_visible()
-    def assert_stock_theme(target, theme="dark"):
+    def assert_stock_theme(target):
         assert target.evaluate("""() => ({
           meta:document.querySelector('meta[name="color-scheme"]')?.content,
           root:document.documentElement.dataset.bsTheme,
@@ -33,22 +33,21 @@ with sync_playwright() as p:
           darkReaderLock:document.querySelectorAll('meta[name="darkreader-lock"]').length,
           brandAccent:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
         })""")=={
-          'meta':theme,'root':theme,'computed':theme,
-          'browser':'#212529' if theme=='dark' else '#ffffff',
-          'darkReaderLock':1 if theme=='dark' else 0,'brandAccent':''
+          'meta':'dark','root':'dark','computed':'dark',
+          'browser':'#212529',
+          'darkReaderLock':1,'brandAccent':''
         }
     assert_stock_theme(page)
-    page.locator('[data-action="settings"]').first.click()
-    theme_picker=page.get_by_label('Theme',exact=True)
-    expect(theme_picker).to_have_value('dark')
-    theme_picker.select_option('light')
-    assert_stock_theme(page,'light')
-    # The saved theme must apply even before the application bundle loads.
+    # A remembered Light value and a Light OS scheme cannot override the app.
+    page.emulate_media(color_scheme='light')
+    page.evaluate("localStorage.setItem('keep-appearance','light')")
     page.route('**/app.js*', lambda route: route.abort())
     page.reload(wait_until='load')
-    assert_stock_theme(page,'light')
+    assert_stock_theme(page)
     page.unroute('**/app.js*')
     page.reload(wait_until='load')
+    assert_stock_theme(page)
+    assert not page.locator('script[src*="theme.js"]').count()
     assert page.locator('link[href="./bootstrap.min.css"]').count() == 1
     assert page.locator('link[href^="./config.css"], script[src="./theme-signal.js"]').count() == 0
     expect(page.locator('.note-window')).to_have_count(0)
@@ -104,14 +103,15 @@ with sync_playwright() as p:
         primaryClass:document.querySelector('[data-action="newNote"]').classList.contains('theme-primary')
       };
     }""")
-    assert visual['bg'] == visual['surface'] == 'rgb(255, 255, 255)', visual
+    assert visual['bg'] == visual['surface'] and visual['bg'] != 'rgb(255, 255, 255)', visual
     assert 'BlinkMacSystemFont' in visual['font'] and 'Source Sans 3' not in visual['font'], visual
-    assert visual['primaryClass'] and visual['primary'] == 'oklch(0.6 0.24 240)', visual
+    assert visual['primaryClass'] and visual['primary'] != 'rgba(0, 0, 0, 0)', visual
     page.screenshot(path=str(results/'desktop-bootstrap.png'),full_page=True)
     page.locator('[data-action="settings"]').first.click()
-    expect(theme_picker).to_have_value('light')
-    theme_picker.select_option('dark')
+    expect(page.get_by_role('dialog',name='Settings')).to_be_visible()
+    expect(page.get_by_label('Theme',exact=True)).to_have_count(0)
     assert_stock_theme(page)
+    page.emulate_media(color_scheme='dark')
     page.reload(wait_until='load')
     assert_stock_theme(page)
     expect(page.locator('.note-window')).to_have_count(1)
@@ -347,7 +347,7 @@ with sync_playwright() as p:
     mobile.screenshot(path=str(results/'mobile-bootstrap.png'),full_page=True)
     mobile.reload(wait_until='load')
     mobile.locator('#navRoot [data-action="settings"]').click()
-    expect(mobile.get_by_label("Theme",exact=True)).to_have_value("dark")
+    expect(mobile.get_by_label("Theme",exact=True)).to_have_count(0)
     mobile.locator('[data-action="closeDialog"]').last.click()
     # Mobile quick composer expands without horizontal overflow and allows cancel.
     mobile_quick=mobile.locator('#quickNoteText')
