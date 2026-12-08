@@ -92,7 +92,7 @@ test('owner-only dashboard lists safe metadata, never credentials or note conten
   }finally{db.close();}
 });
 
-test('owner must review and type the exact workspace ID before scoped deletion',async()=>{
+test('one-click admin deletion is owner-, origin-, time- and workspace-bound',async()=>{
   const db=create(':memory:',90);
   try{
     const a=db.createWorkspace(),b=db.createWorkspace();
@@ -104,23 +104,23 @@ test('owner must review and type the exact workspace ID before scoped deletion',
     const handler=configureAdmin('owner@example.test',origin,()=>db.workspaceOverview(),()=>'body{}',id=>db.deleteWorkspaceById(id)!==null);
     const path='/workspaces/delete';
     const request=(route:string,init?:RequestInit)=>handler(new Request('http://127.0.0.1:3001'+route,init));
-    const review=async(id:string)=>request(path+'?id='+id,{headers:owner});
-    const form=await review(a.workspaceId);
-    expect(form.status).toBe(200);
-    const body=await form.text();
+    expect((await request(path+'?id='+a.workspaceId,{headers:owner})).status).toBe(404);
+    const body=await (await request('/',{headers:owner})).text();
     expect(body).toContain('Local notes and separate backups are not deleted');
-    const challenge=/name="challenge" value="([^"]+)"/.exec(body)![1]!;
-    const post=(id=a.workspaceId,confirmation=id,token=challenge,site=origin,login=owner['Tailscale-User-Login'])=>
-      request(path,{method:'POST',headers:{'Tailscale-User-Login':login,Origin:site},body:new URLSearchParams({id,confirmation,challenge:token})});
-    expect((await post(a.workspaceId,a.workspaceId,challenge,origin,'member@example.test')).status).toBe(403);
-    expect((await post(a.workspaceId,a.workspaceId,challenge,'https://other.example.test')).status).toBe(403);
+    const challenge=new RegExp('name="id" value="'+a.workspaceId+'">.*?name="challenge" value="([^"]+)"').exec(body)![1]!;
+    const post=(id=a.workspaceId,token=challenge,site=origin,login=owner['Tailscale-User-Login'])=>
+      request(path,{method:'POST',headers:{'Tailscale-User-Login':login,Origin:site},body:new URLSearchParams({id,challenge:token})});
+    expect((await post(a.workspaceId,challenge,origin,'member@example.test')).status).toBe(403);
+    expect((await post(a.workspaceId,challenge,'https://other.example.test')).status).toBe(403);
     expect((await post(b.workspaceId)).status).toBe(403);
-    expect((await post(a.workspaceId,a.workspaceId,'invalid')).status).toBe(403);
-    expect((await post(a.workspaceId,b.workspaceId)).status).toBe(400);
+    const now=Date.now;
+    try{
+      Date.now=()=>now()+6*60_000;
+      expect((await post()).status).toBe(403);
+    }finally{Date.now=now;}
     expect(db.workspaceOverview().workspaces).toHaveLength(2);
     expect((await post()).status).toBe(200);
     expect((await post()).status).toBe(404);
-    expect((await review(a.workspaceId)).status).toBe(404);
     expect(db.authenticate(a.secret)).toBeNull();
     expect(db.authenticate(guest.secret)).toBeNull();
     expect(()=>db.pair(pair.token)).toThrow();
