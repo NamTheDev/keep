@@ -10,7 +10,6 @@ const table=(labels:string[],rows:string[])=>'<div class="table-responsive"><tab
   (rows.join('')||'<tr><td colspan="'+labels.length+'">None</td></tr>')+'</tbody></table></div>';
 
 function render(data:Overview){
-  const reason=data.policy.activity==='successful-sync'?'successful synchronization':'authenticated device activity, including heartbeat';
   const workspaces=data.workspaces.map(w=>row([
     mono(w.id),mono(w.creationRef),cell(utc(w.createdAt)),cell(utc(w.lastSyncedAt)),cell(utc(w.lastAuthenticatedAt)),
     cell(w.linkedDevices),cell(w.notes),cell(utc(w.expiresAt)),cell(w.expiresAt<=data.now?'Pending cleanup':'Retained'),
@@ -21,8 +20,6 @@ function render(data:Overview){
     '<title>Keep Sync Administration</title><link rel="stylesheet" href="/bootstrap.min.css"></head>'+
     '<body><main class="container-fluid px-3 px-md-5 py-4"><h1 class="h2">Keep Sync Administration</h1>'+
     '<p class="text-body-secondary">Private workspace and session metadata. All dates are UTC. No notes or credentials are shown.</p>'+
-    '<div class="alert alert-secondary" role="note"><strong>'+esc(data.policy.days)+'-day inactivity policy.</strong> The server removes the synced workspace and stops cloud sync after this window without '+
-    esc(reason)+'. Expiry is estimated until the next cleanup. Local copies and independent exports or backups are not erased.</div>'+
     '<section class="card mb-4"><div class="card-body"><h2 class="h5">Workspaces ('+esc(data.workspaces.length)+')</h2>'+
     table(['Workspace ID','Creation reference','Created','Last successful sync','Last authenticated','Linked devices','Notes','Estimated expiry','Status'],workspaces)+
     '<p class="form-text mb-0 mt-2">The creation reference is a nonsecret identifier, not a code. It is not available for workspaces created before tracking began.</p></div></section>'+

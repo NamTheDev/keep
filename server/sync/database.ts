@@ -92,7 +92,7 @@ export class SyncDatabase {
           OR (d.owner=0 AND (t.id IS NULL OR t.revoked_at IS NOT NULL)) THEN 1 ELSE 0 END AS revoked
         FROM sessions s JOIN devices d ON s.device_id=d.id LEFT JOIN pairing_tokens t ON t.id=d.pairing_id
         ORDER BY s.last_seen DESC LIMIT 501`).all();
-      return {now,policy:this.retention,workspaces,sessionListTruncated:sessions.length>500,sessions:sessions.slice(0,500).map(s=>({
+      return {now,workspaces,sessionListTruncated:sessions.length>500,sessions:sessions.slice(0,500).map(s=>({
         workspaceId:s.workspace_id,ref:createHash('sha256').update('keep-admin-session-v1:'+s.family_id).digest('hex').slice(0,24),
         role:s.owner?'Owner':'Paired',firstLinkedAt:s.created_at,lastAuthenticatedAt:s.last_seen,
         status:s.revoked?'Revoked':s.last_seen<now-DEVICE_IDLE_MS?'Expired':'Authorized',

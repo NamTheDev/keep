@@ -83,7 +83,8 @@ test('owner-only dashboard lists safe metadata, never credentials or note conten
     expect(result.headers.get('cache-control')).toBe('no-store');
     const body=await result.text();
     expect(body).toContain(w.workspaceId);
-    expect(body).toContain('90-day inactivity policy.');
+    expect(body).toContain('Estimated expiry');
+    expect(body).not.toContain('inactivity policy');
     expect(body).toContain('Last successful sync');
     expect(body).toContain('Session reference');
     for(const secret of [w.secret,w.recoveryKey,w.deviceId,guest.deviceId,guest.secret,pairing.token,digest,n.title])

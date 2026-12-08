@@ -1,5 +1,7 @@
+import {html} from '../utils/format';
+
 /** Application shell: no legacy menu bar or toolbar; actions live with their content. */
-export function renderShell(icon:(name:string)=>string): string {
+export function renderShell(icon:(name:string)=>string,retentionNotice?:string): string {
   return `
 <div class="desktop d-flex justify-content-center bg-body" id="desktop">
 
@@ -12,6 +14,7 @@ export function renderShell(icon:(name:string)=>string): string {
           <h1 class="h4 m-0" id="pageTitle">All Notes</h1>
           <div class="content-actions d-flex flex-wrap align-items-center"><label class="search-box d-flex align-items-center gap-3 max-w-100">${icon('search')}<input type="search" id="searchInput" aria-label="Search notes" placeholder="Search notes..." autocomplete="off" class="form-control flex-grow-1 rounded-5 min-w-0"><button class="search-clear btn-text theme-secondary btn-sm btn rounded-5" id="clearSearch" data-action="clearSearch" aria-label="Clear search" hidden>×</button></label></div>
         </div>
+        ${retentionNotice===undefined?'':`<p class="workspace-retention small text-body-secondary" id="workspaceRetentionNotice" data-cloud-retention aria-live="polite">${html(retentionNotice)}</p>`}
         <div class="quick-bar card d-flex flex-row align-items-center rounded-6" id="quickBar" role="group" aria-label="Quick note">
           <div class="quick-composer min-w-0 flex-grow-1">
             <input class="quick-title form-control mb-2 fw-medium rounded-5" id="quickNoteTitle" type="text" maxlength="10000" placeholder="Title (optional)" aria-label="Quick note title" hidden>

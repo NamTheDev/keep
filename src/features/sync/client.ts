@@ -72,9 +72,9 @@ export class CloudSync{
     try{const raw=localStorage.getItem(KEY);this.state=raw?JSON.parse(raw) as State:null;}
     catch{this.state=null;}
   }
-  private retentionNotice(){
+  get retentionNotice(){
     const duration=this.retentionDays===null?'a period of inactivity':this.retentionDays+' days without '+this.retentionActivity;
-    return 'The homeserver deletes the synced workspace after '+duration+'. That ends cloud sync; copies on this device and exports are not erased.';
+    return 'Cloud sync: After '+duration+', Keep deletes the homeserver copy and stops syncing. Local notes and exports stay.';
   }
   private async refreshRetention(){
     try{
@@ -86,8 +86,7 @@ export class CloudSync{
       }else if(days===90&&activity==='authenticated-device'){
         this.retentionDays=90;this.retentionActivity='authenticated activity';
       }else return;
-      const notice=document.getElementById('cloudRetentionNotice');
-      if(notice)notice.textContent=this.retentionNotice();
+      document.querySelectorAll('[data-cloud-retention]').forEach(notice=>{notice.textContent=this.retentionNotice;});
     }catch{/* The generic notice remains when offline or on an older API. */}
   }
   start(){
@@ -251,7 +250,7 @@ export class CloudSync{
     const s=this.state;
     if(!navigator.locks)return '<p>Cloud Sync is unavailable in this browser. Local notes still work.</p>';
     const tabNotice=`<p id="cloudTabNotice" class="form-text fg-danger mb-0" role="status" ${this.tabNotice?'':'hidden'}>${html(this.tabNotice)}</p>`;
-    const retentionNotice='<p id="cloudRetentionNotice" class="form-text mb-0">'+html(this.retentionNotice())+'</p>';
+    const retentionNotice='<p id="cloudRetentionNotice" data-cloud-retention class="form-text mb-0">'+html(this.retentionNotice)+'</p>';
     if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}
       <p class="form-text mb-0">Not connected. Choose what you want to do.</p>${retentionNotice}
       ${activationPanel('create')}${activationPanel('join')}${activationPanel('recover')}

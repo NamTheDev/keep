@@ -50,7 +50,7 @@ if (hadTracking) window.history.replaceState(null, '', canonicalUrl);
 
 const app = $('#app');
 if (!app) throw new Error('Missing #app root');
-app.innerHTML = renderShell(icon);
+app.innerHTML = renderShell(icon,cloud?.retentionNotice);
 
 function persist(): boolean {
   try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));return true;}

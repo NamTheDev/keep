@@ -9,6 +9,7 @@ html,body,#app{height:100%;min-width:320px}
 
 .nav-btn.nav-link{min-height:40px}
 .content-heading{padding:12px var(--content-gutter);gap:var(--content-gap)}
+.workspace-retention{flex-shrink:0;margin:0 var(--content-gutter) 10px;overflow-wrap:anywhere}
 .search-box{width:min(340px,100%)}
 .search-box .form-control{flex-basis:0}
 .quick-bar.is-editing{padding:10px var(--card-inset)}
