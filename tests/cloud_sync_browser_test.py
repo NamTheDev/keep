@@ -1,6 +1,10 @@
 """Integration test against an isolated cloud-enabled Bun server, never production."""
 import os
 import re
+import sqlite3
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from playwright.sync_api import sync_playwright, expect
 URL=os.environ.get("KEEP_CLOUD_TEST_URL","http://127.0.0.1:3011/keep/")
 
@@ -157,5 +161,43 @@ with sync_playwright() as p:
     expect(a.locator("form[data-cloud-activation]")).to_have_count(3)
     assert a.evaluate("localStorage.getItem('keep-cloud-test-v1')") is None
     assert "Guest concurrent edit preserved" in a.evaluate("localStorage.getItem('keep-cloud-test-v1-disconnected')")
+    # Only the isolated CI listener/database. Backdate one synthetic workspace and run
+    # the ordinary server cleanup path; prove revoked sync does not delete browser notes.
+    expiry_code = os.environ.get("KEEP_TEST_EXPIRY_CODE")
+    if expiry_code:
+        assert URL == "http://127.0.0.1:3011/keep/"
+        assert os.environ.get("KEEP_DATABASE_PATH") == "/tmp/keep-cloud-ci.sqlite"
+        assert os.environ.get("KEEP_RETENTION_DAYS") == "30"
+        a.get_by_role("button",name="OK",exact=True).click()
+        settings(a)
+        expect(a.locator("#cloudRetentionNotice")).to_contain_text("30 days without successful sync")
+        ac=activation(a,"create")
+        ac.get_by_label("Creation code",exact=True).fill(expiry_code)
+        ac.get_by_role("button",name="Create workspace",exact=True).click()
+        expect(a.locator("#statusText")).to_have_text("Synced",timeout=15000)
+        a.get_by_role("button",name="OK",exact=True).click()
+        expect(a.get_by_text("Guest concurrent edit preserved",exact=True)).to_be_visible()
+        workspace=a.evaluate("JSON.parse(localStorage.getItem('keep-cloud-test-v1')).identity.workspaceId")
+        old=int(time.time()*1000)-31*86400000
+        with sqlite3.connect("/tmp/keep-cloud-ci.sqlite") as db:
+            assert db.execute("UPDATE workspaces SET created_at=?,last_synced_at=? WHERE id=?",(old,old,workspace)).rowcount==1
+        request=Request("http://127.0.0.1:3010/api/v1/recover",data=b'{}',headers={
+            "Origin":"http://127.0.0.1:3011","Content-Type":"application/json","X-Keep-Request":"1"})
+        try:
+            with urlopen(request,timeout=8):
+                raise AssertionError("unexpected recovery success")
+        except HTTPError as e:
+            assert e.code==400
+        with sqlite3.connect("/tmp/keep-cloud-ci.sqlite") as db:
+            assert db.execute("SELECT 1 FROM workspaces WHERE id=?",(workspace,)).fetchone() is None
+            assert db.execute("SELECT 1 FROM notes WHERE workspace_id=?",(workspace,)).fetchone() is None
+        expect(a.locator("#statusText")).to_contain_text("Access revoked",timeout=15000)
+        expect(a.get_by_text("Guest concurrent edit preserved",exact=True)).to_be_visible()
+        settings(a,True)
+        a.get_by_role("button",name="Keep a local copy",exact=True).click()
+        expect(a.locator("#statusText")).to_have_text("Local only",timeout=10000)
+        a.get_by_role("button",name="OK",exact=True).click()
+        expect(a.get_by_text("Guest concurrent edit preserved",exact=True)).to_be_visible()
+        print("Inactive server workspace expires; browser copy retained: PASS")
     browser.close()
     print("Cloud pairing, sync, Undo, revocation and local recovery: PASS")

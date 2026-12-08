@@ -8,6 +8,10 @@ services:
       NODE_ENV: production
       PORT: "3000"
       KEEP_API_ONLY: "true"
+      KEEP_ADMIN_BIND: "0.0.0.0"
+      KEEP_ADMIN_PORT: "3001"
+      KEEP_ADMIN_OWNER_LOGIN: ${KEEP_ADMIN_OWNER_LOGIN:-}
+      KEEP_RETENTION_DAYS: ${KEEP_RETENTION_DAYS:-90}
       KEEP_CLOUD_ENABLED: "true"
       KEEP_ORIGIN: https://namthedev.github.io
       KEEP_DATABASE_PATH: /data/keep.sqlite
@@ -15,6 +19,7 @@ services:
       KEEP_CREATE_SIGNING_KEY: ${KEEP_CREATE_SIGNING_KEY:?Workspace creation must be protected}
     ports:
       - "127.0.0.1:5820:3000"
+      - "127.0.0.1:5840:3001"
     volumes:
       - type: bind
         source: ${KEEP_DATA_DIR:-./data}

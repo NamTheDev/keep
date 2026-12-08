@@ -1,12 +1,15 @@
 import {Database} from 'bun:sqlite';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {digestSecret,issueSecret,validSecret} from './credentials';
 import {mergeNote} from '../../src/features/sync/merge';
 import type {Note} from '../../src/features/notes/data';
 import type {Mutation,ServerMessage} from '../../src/features/sync/protocol';
 
 const DAY=86400000;
-export const WORKSPACE_RETENTION_MS=90*DAY;
+export type RetentionDays=30|90;
+const DEVICE_IDLE_MS=90*DAY;
+type WorkspaceRow={id:string;creation_ref:string|null;created_at:number;last_synced_at:number|null;retention_floor_at:number|null;last_seen:number|null;notes:number;devices:number};
+type OverviewDevice={workspace_id:string;family_id:string;owner:number;created_at:number|null;last_seen:number;revoked:number};
 export interface Principal {deviceId:string;workspaceId:string;owner:boolean;familyId:string}
 type SessionRow={device_id:string;workspace_id:string;owner:number;family_id:string};
 type StoredNote={revision:number;value:string|null};
@@ -17,7 +20,7 @@ const sameFlags=(a:UndoFields,b:UndoFields)=>a.archived===b.archived&&a.trashed=
 const sameContent=(a:Note,b:Note)=>JSON.stringify([a.id,a.title,a.body,a.checklist,a.items,a.color,a.pinned,a.labels,a.reminder,a.createdAt])===JSON.stringify([b.id,b.title,b.body,b.checklist,b.items,b.color,b.pinned,b.labels,b.reminder,b.createdAt]);
 export class SyncDatabase {
   readonly db:Database;
-  constructor(path:string,private readonly maxDevices=10,private readonly maxNotes=5000,private readonly maxBytes=50*1024*1024){
+  constructor(path:string,private readonly maxDevices=10,private readonly maxNotes=5000,private readonly maxBytes=50*1024*1024,readonly retentionDays:RetentionDays=90){
     this.db=new Database(path,{create:true,strict:true});
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0, recovery_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
@@ -33,18 +36,68 @@ export class SyncDatabase {
       CREATE TABLE IF NOT EXISTS used_creation_codes(hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS used_creation_codes_expiry ON used_creation_codes(expires_at);
       CREATE TABLE IF NOT EXISTS maintenance_resets(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS retention_rollouts(policy TEXT PRIMARY KEY, started_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS devices_workspace ON devices(workspace_id);
       CREATE INDEX IF NOT EXISTS sessions_device ON sessions(device_id);
     `);
+    this.db.transaction(()=>{
+      const add=(table:'workspaces'|'devices',column:string,type:'TEXT'|'INTEGER')=>{
+        if(!this.db.query<{name:string},[]>('PRAGMA table_info('+table+')').all().some(c=>c.name===column))
+          this.db.exec('ALTER TABLE '+table+' ADD COLUMN '+column+' '+type);
+      };
+      add('workspaces','creation_ref','TEXT');
+      add('workspaces','last_synced_at','INTEGER');
+      add('workspaces','retention_floor_at','INTEGER');
+      add('devices','created_at','INTEGER');
+      if(this.retentionDays===30){
+        const now=Date.now();
+        const version=this.db.run("INSERT OR IGNORE INTO retention_rollouts(policy,started_at) VALUES('sync-30-days-v1',?)",[now]);
+        if(version.changes)this.db.run('UPDATE workspaces SET retention_floor_at=?',[now]);
+      }
+    }).immediate();
   }
   close(){this.db.close();}
-  /** Expire workspaces only when no device has authenticated within the retention window. */
-  expireInactive(now=Date.now()):number{
-    const cutoff=now-WORKSPACE_RETENTION_MS;
-    return this.db.query<{id:string},[number,number]>(`DELETE FROM workspaces WHERE created_at<=? AND NOT EXISTS (
-      SELECT 1 FROM devices d JOIN sessions s ON s.device_id=d.id
-      WHERE d.workspace_id=workspaces.id AND s.last_seen>?
-    ) RETURNING id`).all(cutoff,cutoff).length;
+  get retention(){return {days:this.retentionDays, activity:this.retentionDays===30?'successful-sync':'authenticated-device'} as const;}
+  private recordSync(workspaceId:string, now=Date.now()){
+    this.db.run('UPDATE workspaces SET last_synced_at=? WHERE id=? AND (last_synced_at IS NULL OR last_synced_at<?)',[now,workspaceId,now]);
+  }
+  /** The old policy counts authentication; the opt-in policy counts only successful sync. */
+  expireInactive(now=Date.now(),onExpired?:(workspaceIds:string[])=>void):number{
+    const cutoff=now-this.retentionDays*DAY;
+    const rows=this.retentionDays===30
+      ? this.db.query<{id:string},[number]>(`DELETE FROM workspaces
+          WHERE MAX(created_at,COALESCE(last_synced_at,0),COALESCE(retention_floor_at,0))<=? RETURNING id`).all(cutoff)
+      : this.db.query<{id:string},[number,number]>(`DELETE FROM workspaces WHERE created_at<=? AND NOT EXISTS (
+          SELECT 1 FROM devices d JOIN sessions s ON s.device_id=d.id
+          WHERE d.workspace_id=workspaces.id AND s.last_seen>?
+        ) RETURNING id`).all(cutoff,cutoff);
+    if(rows.length)onExpired?.(rows.map(r=>r.id));
+    return rows.length;
+  }
+  /** Projection deliberately excludes note content, raw device IDs, secrets and credential digests. */
+  workspaceOverview(now=Date.now()){
+    return this.db.transaction(()=>{
+      const workspaces=this.db.query<WorkspaceRow,[]>(`SELECT w.id,w.creation_ref,w.created_at,w.last_synced_at,w.retention_floor_at,
+        (SELECT MAX(s.last_seen) FROM sessions s JOIN devices d ON d.id=s.device_id WHERE d.workspace_id=w.id) AS last_seen,
+        (SELECT COUNT(*) FROM notes n WHERE n.workspace_id=w.id AND n.value IS NOT NULL AND n.note_id<>'__keep_labels__') AS notes,
+        (SELECT COUNT(*) FROM devices d WHERE d.workspace_id=w.id AND d.revoked_at IS NULL) AS devices
+        FROM workspaces w ORDER BY created_at DESC,id`).all().map(w=>({
+        id:w.id,creationRef:w.creation_ref,createdAt:w.created_at,lastSyncedAt:w.last_synced_at,lastAuthenticatedAt:w.last_seen,
+        notes:w.notes,linkedDevices:w.devices,expiresAt:(this.retentionDays===30
+          ? Math.max(w.created_at,w.last_synced_at??0,w.retention_floor_at??0)
+          : Math.max(w.created_at,w.last_seen??0))+this.retentionDays*DAY,
+      }));
+      const sessions=this.db.query<OverviewDevice,[]>(`SELECT d.workspace_id,s.family_id,d.owner,d.created_at,s.last_seen,
+        CASE WHEN d.revoked_at IS NOT NULL OR s.revoked_at IS NOT NULL
+          OR (d.owner=0 AND (t.id IS NULL OR t.revoked_at IS NOT NULL)) THEN 1 ELSE 0 END AS revoked
+        FROM sessions s JOIN devices d ON s.device_id=d.id LEFT JOIN pairing_tokens t ON t.id=d.pairing_id
+        ORDER BY s.last_seen DESC LIMIT 501`).all();
+      return {now,policy:this.retention,workspaces,sessionListTruncated:sessions.length>500,sessions:sessions.slice(0,500).map(s=>({
+        workspaceId:s.workspace_id,ref:createHash('sha256').update('keep-admin-session-v1:'+s.family_id).digest('hex').slice(0,24),
+        role:s.owner?'Owner':'Paired',firstLinkedAt:s.created_at,lastAuthenticatedAt:s.last_seen,
+        status:s.revoked?'Revoked':s.last_seen<now-DEVICE_IDLE_MS?'Expired':'Authorized',
+      }))};
+    })();
   }
   /** Deployment-only maintenance. Each reset ID is applied once, transactionally. */
   resetOnce(id:string):number|null{
@@ -58,7 +111,7 @@ export class SyncDatabase {
   }
   private session(workspaceId:string,owner:boolean,pairingId:string|null){
     const deviceId=randomUUID(),familyId=randomUUID(),secret=issueSecret('ks');
-    this.db.run('INSERT INTO devices(id,workspace_id,pairing_id,owner) VALUES(?,?,?,?)',[deviceId,workspaceId,pairingId,owner?1:0]);
+    this.db.run('INSERT INTO devices(id,workspace_id,pairing_id,owner,created_at) VALUES(?,?,?,?,?)',[deviceId,workspaceId,pairingId,owner?1:0,Date.now()]);
     this.db.run('INSERT INTO sessions(hash,device_id,family_id,last_seen) VALUES(?,?,?,?)',[digestSecret(secret),deviceId,familyId,Date.now()]);
     return {deviceId,workspaceId,secret};
   }
@@ -77,7 +130,7 @@ export class SyncDatabase {
         this.db.run('INSERT INTO used_creation_codes(hash,expires_at) VALUES(?,?)',[code.hash,code.expiresAt]);
       }
       const workspaceId=randomUUID(),recoveryKey=issueSecret('kr');
-      this.db.run('INSERT INTO workspaces(id,recovery_hash,created_at) VALUES(?,?,?)',[workspaceId,digestSecret(recoveryKey),Date.now()]);
+      this.db.run('INSERT INTO workspaces(id,recovery_hash,created_at,creation_ref) VALUES(?,?,?,?)',[workspaceId,digestSecret(recoveryKey),Date.now(),code?randomUUID():null]);
       return {...this.session(workspaceId,true,null),recoveryKey};
     }).immediate();
   }
@@ -87,8 +140,10 @@ export class SyncDatabase {
     const row=this.db.query<SessionRow,[string,number]>(`SELECT d.id AS device_id,d.workspace_id,d.owner,s.family_id FROM sessions s
       JOIN devices d ON d.id=s.device_id LEFT JOIN pairing_tokens t ON t.id=d.pairing_id
       WHERE s.hash=? AND s.last_seen>=? AND s.revoked_at IS NULL AND d.revoked_at IS NULL
-      AND (d.owner=1 OR (t.id IS NOT NULL AND t.revoked_at IS NULL))`).get(hash,now-90*DAY);
+      AND (d.owner=1 OR (t.id IS NOT NULL AND t.revoked_at IS NULL))`).get(hash,now-DEVICE_IDLE_MS);
     if(!row)return null;
+    if(this.retentionDays===30&&!this.db.query(`SELECT 1 FROM workspaces WHERE id=? AND MAX(created_at,
+      COALESCE(last_synced_at,0),COALESCE(retention_floor_at,0))>?`).get(row.workspace_id,now-30*DAY))return null;
     this.db.run('UPDATE sessions SET last_seen=? WHERE hash=?',[now,hash]);
     return {deviceId:row.device_id,workspaceId:row.workspace_id,owner:!!row.owner,familyId:row.family_id};
   }
@@ -130,7 +185,12 @@ export class SyncDatabase {
       if(m.value!==null && m.value.id!==m.noteId) return {type:'error',code:'note-id-mismatch',operationId:m.operationId};
       if(!Number.isSafeInteger(m.baseRevision)||m.baseRevision<0)return {type:'error',code:'invalid-base',operationId:m.operationId};
       const prior=this.db.query<{digest:string;outcome:string},[string,string]>('SELECT digest,outcome FROM mutations WHERE workspace_id=? AND operation_id=?').get(w,m.operationId);
-      if(prior)return prior.digest===hash?JSON.parse(prior.outcome) as Outcome:{type:'error',code:'operation-id-reused',operationId:m.operationId};
+      if(prior){
+        if(prior.digest!==hash)return {type:'error',code:'operation-id-reused',operationId:m.operationId};
+        const outcome=JSON.parse(prior.outcome) as Outcome;
+        if(outcome.type==='ack')this.recordSync(w,now);
+        return outcome;
+      }
       const current=this.db.query<StoredNote,[string,string]>('SELECT revision,value FROM notes WHERE workspace_id=? AND note_id=?').get(w,m.noteId);
       const unpack=(v:string|null|undefined):Note|null=>v==null?null:JSON.parse(v);
       const remote=unpack(current?.value);
@@ -177,6 +237,7 @@ export class SyncDatabase {
       this.db.run('INSERT INTO sync_events(workspace_id,revision,payload,created_at) VALUES(?,?,?,?)',[w,revision,JSON.stringify({type:'change',workspaceRevision:revision,note}),now]);
       if(undoReceipt)this.db.run('INSERT INTO undo_actions(workspace_id,operation_id,device_id,note_id,revision,previous,expected) VALUES(?,?,?,?,?,?,?)',[w,m.operationId,p.deviceId,m.noteId,revision,JSON.stringify(undoReceipt.previous),JSON.stringify(undoReceipt.expected)]);
       if(m.undoOf!==undefined)this.db.run('UPDATE undo_actions SET consumed=1 WHERE workspace_id=? AND operation_id=?',[w,m.undoOf]);
+      this.recordSync(w,now);
       return record({type:'ack',operationId:m.operationId,workspaceRevision:revision,note});
     })();
   }
@@ -185,6 +246,7 @@ export class SyncDatabase {
     const p=this.authenticate(secret);if(!p)throw Error('unauthorized');
     const revision=this.db.query<{revision:number},[string]>('SELECT revision FROM workspaces WHERE id=?').get(p.workspaceId)!.revision;
     const notes=this.db.query<{note_id:string;revision:number;value:string|null},[string]>('SELECT note_id,revision,value FROM notes WHERE workspace_id=?').all(p.workspaceId).map(n=>({noteId:n.note_id,revision:n.revision,value:n.value===null?null:JSON.parse(n.value)}));
+    this.recordSync(p.workspaceId);
     return {workspaceRevision:revision,notes};
   }
   events(secret:string,since:number){
@@ -192,7 +254,8 @@ export class SyncDatabase {
     const revision=this.db.query<{revision:number},[string]>('SELECT revision FROM workspaces WHERE id=?').get(p.workspaceId)!.revision;
     if(since>revision||revision-since>200)return null;
     const rows=this.db.query<{payload:string},[string,number]>('SELECT payload FROM sync_events WHERE workspace_id=? AND revision>? ORDER BY revision LIMIT 201').all(p.workspaceId,since);
-    return rows.length===revision-since?rows.map(r=>JSON.parse(r.payload)):null;
+    if(rows.length!==revision-since)return null;
+    const events=rows.map(r=>JSON.parse(r.payload));this.recordSync(p.workspaceId);return events;
   }
   devices(secret:string){
     const p=this.authenticate(secret);if(!p?.owner)throw Error('forbidden');

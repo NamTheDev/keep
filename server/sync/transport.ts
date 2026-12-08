@@ -1,4 +1,4 @@
-import {SyncDatabase,type Principal} from './database';
+import {SyncDatabase,type Principal,type RetentionDays} from './database';
 import {matchesSecret} from './credentials';
 import {creationVerifier} from './creation';
 import {SYNC_PROTOCOL_VERSION,type Mutation,type ServerMessage} from '../../src/features/sync/protocol';
@@ -25,13 +25,15 @@ function validNote(x:unknown,id:string):x is Note{
 function validMutation(x:unknown):x is Mutation{
   return object(x)&&identifier(x.operationId)&&identifier(x.noteId)&&typeof x.baseRevision==='number'&&Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=0&&(x.value===null||validNote(x.value,x.noteId))&&(x.undoOf===undefined||(identifier(x.undoOf)&&x.undoOf!==x.operationId&&x.value===null&&x.baseRevision===0))&&Object.keys(x).every(k=>['operationId','noteId','baseRevision','value','undoOf'].includes(k));
 }
-export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId='',signingKey=''){
+export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId='',signingKey='',retentionDays:RetentionDays=90){
   const verifyCode=creationVerifier(signingKey);
   if(!origin||!Number.isSafeInteger(maxWorkspaces)||maxWorkspaces<1||maxWorkspaces>100)throw Error('Invalid cloud configuration');
-  const db=new SyncDatabase(path),sockets=new Set<Socket>(),rates=new Map<string,{count:number;until:number}>();
+  const db=new SyncDatabase(path,10,5000,50*1024*1024,retentionDays),sockets=new Set<Socket>(),rates=new Map<string,{count:number;until:number}>();
   if(resetId){const removed=db.resetOnce(resetId);if(removed!==null)console.log('Keep database reset completed: '+removed+' workspace(s) removed');}
-  const expire=()=>{const removed=db.expireInactive();if(removed)console.log('Expired '+removed+' inactive workspace(s)');};
-  expire();setInterval(expire,60*60*1000);
+  const expire=()=>{const removed=db.expireInactive(Date.now(),ids=>{
+    for(const socket of sockets)if(socket.data.principal&&ids.includes(socket.data.principal.workspaceId))socket.close(4001,'Access revoked');
+  });if(removed)console.log('Expired '+removed+' inactive workspace(s)');};
+  expire();setInterval(expire,60*60*1000).unref();
   const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Keep-Request','Access-Control-Max-Age':'600'};
   const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...cors}});
   const secret=(req:Request)=>/^Bearer (ks_[A-Za-z0-9_-]{43})$/.exec(req.headers.get('authorization')||'')?.[1]||'';
@@ -54,6 +56,7 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
     if(req.method!=='GET'&&req.headers.get('x-keep-request')!=='1')return json({error:'request header required'},403);
     if(!allowed('http-global',600,60000))return json({error:'rate limit'},429);
+    if(req.method==='GET'&&route==='/api/v1/retention')return json(db.retention);
     try{
       if(req.method==='POST'&&['/api/v1/workspaces','/api/v1/pair','/api/v1/recover'].includes(route)){
         const b=await req.json();if(!object(b))return json({error:'invalid request'},400);
@@ -93,7 +96,7 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''
       return json({error:'not found'},404);
     }catch(e){const message=e instanceof Error?e.message:'unknown';return json({error:['invalid pairing token','invalid recovery key','device quota','forbidden','unauthorized'].includes(message)?message:'Request failed'},message==='forbidden'?403:400);}
   }
-  return {fetch,websocket:{
+  return {fetch,overview:()=>db.workspaceOverview(),websocket:{
     maxPayloadLength:MAX,idleTimeout:120,
     open(ws:Socket){sockets.add(ws);setTimeout(()=>{if(sockets.has(ws)&&!ws.data.principal)ws.close(4001,'Authentication required');},5000);},
     close(ws:Socket){sockets.delete(ws);},

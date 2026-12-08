@@ -64,7 +64,7 @@ jobs:
           curl --fail http://127.0.0.1:8765/keep/app.js > /dev/null
           curl --fail http://127.0.0.1:8765/keep/style.css > /dev/null
           KEEP_BASE_URL=http://127.0.0.1:8765/keep/ python tests/browser_test.py
-      - name: Verify two-device cloud synchronization and revocation
+      - name: Verify two-device sync, revocation and inactive workspace expiry
         if: always() && !cancelled()
         shell: bash
         env:
@@ -73,6 +73,7 @@ jobs:
           KEEP_API_ONLY: 'true'
           KEEP_CLOUD_TEST_URL: http://127.0.0.1:3011/keep/
           KEEP_DATABASE_PATH: /tmp/keep-cloud-ci.sqlite
+          KEEP_RETENTION_DAYS: "30"
         run: |
           set -euo pipefail
           KEEP_API_BASE=http://127.0.0.1:3010 bun run build
@@ -82,6 +83,7 @@ jobs:
           PAGES_PID=$!
           export KEEP_CREATE_SIGNING_KEY="$(openssl rand -hex 32)"
           export KEEP_TEST_CREATION_CODE="$(bun tests/fixture-creation-code.ts)"
+          export KEEP_TEST_EXPIRY_CODE="$(bun tests/fixture-creation-code.ts)"
           NODE_ENV=production PORT=3010 bun run start > /tmp/keep-cloud-ci.log 2>&1 &
           APP_PID=$!
           trap 'kill "$APP_PID" "$PAGES_PID" 2>/dev/null || true' EXIT

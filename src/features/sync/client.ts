@@ -51,6 +51,8 @@ export class CloudSync{
   private busy=false;
   private epoch=0;
   private session='';
+  private retentionDays:30|90|null=null;
+  private retentionActivity='activity';
   constructor(private changed:()=>void,private notice:(message:string,error?:boolean)=>void,private apiBase:string){
     this.reload();
   }
@@ -70,7 +72,26 @@ export class CloudSync{
     try{const raw=localStorage.getItem(KEY);this.state=raw?JSON.parse(raw) as State:null;}
     catch{this.state=null;}
   }
+  private retentionNotice(){
+    const duration=this.retentionDays===null?'a period of inactivity':this.retentionDays+' days without '+this.retentionActivity;
+    return 'The homeserver deletes the synced workspace after '+duration+'. That ends cloud sync; copies on this device and exports are not erased.';
+  }
+  private async refreshRetention(){
+    try{
+      const response=await fetch(this.apiBase+'/api/v1/retention',{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(!response.ok)return;
+      const {days,activity}=await response.json() as {days:unknown;activity:unknown};
+      if(days===30&&activity==='successful-sync'){
+        this.retentionDays=30;this.retentionActivity='successful sync';
+      }else if(days===90&&activity==='authenticated-device'){
+        this.retentionDays=90;this.retentionActivity='authenticated activity';
+      }else return;
+      const notice=document.getElementById('cloudRetentionNotice');
+      if(notice)notice.textContent=this.retentionNotice();
+    }catch{/* The generic notice remains when offline or on an older API. */}
+  }
   start(){
+    void this.refreshRetention();
     if(!navigator.locks){this.status='Cloud requires browser lock support';return;}
     window.addEventListener('storage',e=>{if(e.key===KEY&&!this.writer){this.reload();this.status='Read-only: another tab is syncing';this.changed();}});
     void navigator.locks.request('keep-cloud-sync-writer',async()=>{
@@ -79,7 +100,7 @@ export class CloudSync{
       this.writer=true;this.changed();if(this.active)void this.connect();
       await new Promise<void>(()=>{});
     });
-    window.addEventListener('online',()=>{if(this.writer&&this.active&&!this.socket)void this.connect();});
+    window.addEventListener('online',()=>{void this.refreshRetention();if(this.writer&&this.active&&!this.socket)void this.connect();});
     window.addEventListener('offline',()=>{if(this.active){this.status='Offline — edits queued';this.changed();}});
   }
   private save(next:State|null):boolean{
@@ -230,13 +251,14 @@ export class CloudSync{
     const s=this.state;
     if(!navigator.locks)return '<p>Cloud Sync is unavailable in this browser. Local notes still work.</p>';
     const tabNotice=`<p id="cloudTabNotice" class="form-text fg-danger mb-0" role="status" ${this.tabNotice?'':'hidden'}>${html(this.tabNotice)}</p>`;
+    const retentionNotice='<p id="cloudRetentionNotice" class="form-text mb-0">'+html(this.retentionNotice())+'</p>';
     if(!s)return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}
-      <p class="form-text mb-0">Not connected. Choose what you want to do.</p>
+      <p class="form-text mb-0">Not connected. Choose what you want to do.</p>${retentionNotice}
       ${activationPanel('create')}${activationPanel('join')}${activationPanel('recover')}
     </fieldset>`;
     return `<fieldset class="settings-group d-grid gap-3 mt-3"><legend>Cloud Sync</legend>${tabNotice}
       <p class="mb-0"><strong>Workspace linked</strong> · <span id="cloudConnectionStatus">${html(this.status)}</span></p>
-      <p class="form-text mb-0">Disconnect before creating, joining, or recovering a different workspace.</p>
+      <p class="form-text mb-0">Disconnect before creating, joining, or recovering a different workspace.</p>${retentionNotice}
       ${s.pending.length||s.conflicts.length?`<p class="form-text mb-0">${s.pending.length} pending · ${s.conflicts.length} conflicts</p>`:''}
       ${this.syncCode?`<label for="cloudSyncCode">Sync code · share only with trusted devices</label><input id="cloudSyncCode" class="form-control rounded-5" readonly value="${html(this.syncCode)}">`:''}
       ${this.recoveryKey?`<label for="cloudSecret">Owner recovery key · save privately</label><input id="cloudSecret" class="form-control rounded-5" readonly value="${html(this.recoveryKey)}">`:''}
