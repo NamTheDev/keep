@@ -96,7 +96,13 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''
       return json({error:'not found'},404);
     }catch(e){const message=e instanceof Error?e.message:'unknown';return json({error:['invalid pairing token','invalid recovery key','device quota','forbidden','unauthorized'].includes(message)?message:'Request failed'},message==='forbidden'?403:400);}
   }
-  return {fetch,overview:()=>db.workspaceOverview(),websocket:{
+  const removeWorkspace=(id:string)=>{
+    const removed=db.deleteWorkspaceById(id);
+    if(removed===null)return false;
+    revoke(removed);
+    return true;
+  };
+  return {fetch,removeWorkspace,overview:()=>db.workspaceOverview(),websocket:{
     maxPayloadLength:MAX,idleTimeout:120,
     open(ws:Socket){sockets.add(ws);setTimeout(()=>{if(sockets.has(ws)&&!ws.data.principal)ws.close(4001,'Authentication required');},5000);},
     close(ws:Socket){sockets.delete(ws);},

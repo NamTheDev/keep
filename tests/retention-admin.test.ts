@@ -70,16 +70,16 @@ test('owner-only dashboard lists safe metadata, never credentials or note conten
     expect(snapshot.workspaces[0]).toMatchObject({id:w.workspaceId,notes:1,linkedDevices:1});
     expect(snapshot.workspaces[0]!.creationRef).toMatch(/^[a-f0-9-]{36}$/);
     expect(snapshot.sessions.map(s=>s.status).sort()).toEqual(['Authorized','Revoked']);
-    const f=configureAdmin('owner@example.test',()=>db.workspaceOverview(),()=>'body{}');
+    const f=configureAdmin('owner@example.test','https://admin.example.test',()=>db.workspaceOverview(),()=>'body{}',()=>false);
     const req=(path='/',options?:RequestInit)=>new Request('http://127.0.0.1:3001'+path,options);
-    expect(f(req()).status).toBe(403);
-    expect(f(req('/',{headers:{'Tailscale-User-Login':'member@example.test'}})).status).toBe(403);
-    expect(f(req('/',{headers:{'Tailscale-User-Login':'owner@example.test, member@example.test'}})).status).toBe(403);
+    expect((await f(req())).status).toBe(403);
+    expect((await f(req('/',{headers:{'Tailscale-User-Login':'member@example.test'}}))).status).toBe(403);
+    expect((await f(req('/',{headers:{'Tailscale-User-Login':'owner@example.test, member@example.test'}}))).status).toBe(403);
     const owner={'Tailscale-User-Login':'owner@example.test'};
-    expect(f(req('/',{headers:owner,method:'DELETE'})).status).toBe(405);
-    expect(f(req('/api/v1/session',{headers:owner})).status).toBe(404);
-    expect(f(req('/bootstrap.min.css',{headers:owner})).status).toBe(200);
-    const result=f(req('/',{headers:owner}));
+    expect((await f(req('/',{headers:owner,method:'DELETE'}))).status).toBe(405);
+    expect((await f(req('/api/v1/session',{headers:owner}))).status).toBe(404);
+    expect((await f(req('/bootstrap.min.css',{headers:owner}))).status).toBe(200);
+    const result=await f(req('/',{headers:owner}));
     expect(result.headers.get('cache-control')).toBe('no-store');
     const body=await result.text();
     expect(body).toContain(w.workspaceId);
@@ -89,5 +89,44 @@ test('owner-only dashboard lists safe metadata, never credentials or note conten
     expect(body).toContain('Session reference');
     for(const secret of [w.secret,w.recoveryKey,w.deviceId,guest.deviceId,guest.secret,pairing.token,digest,n.title])
       expect(body).not.toContain(secret);
+  }finally{db.close();}
+});
+
+test('owner must review and type the exact workspace ID before scoped deletion',async()=>{
+  const db=create(':memory:',90);
+  try{
+    const a=db.createWorkspace(),b=db.createWorkspace();
+    const pair=db.issuePairing(a.secret),guest=db.pair(pair.token);
+    const n=blankNote();
+    for(const workspace of [a,b])db.apply(workspace.secret,{operationId:'fixture',noteId:n.id,baseRevision:0,value:n});
+    const origin='https://admin.example.test';
+    const owner={'Tailscale-User-Login':'owner@example.test'};
+    const handler=configureAdmin('owner@example.test',origin,()=>db.workspaceOverview(),()=>'body{}',id=>db.deleteWorkspaceById(id)!==null);
+    const path='/workspaces/delete';
+    const request=(route:string,init?:RequestInit)=>handler(new Request('http://127.0.0.1:3001'+route,init));
+    const review=async(id:string)=>request(path+'?id='+id,{headers:owner});
+    const form=await review(a.workspaceId);
+    expect(form.status).toBe(200);
+    const body=await form.text();
+    expect(body).toContain('Local notes and separate backups are not deleted');
+    const challenge=/name="challenge" value="([^"]+)"/.exec(body)![1]!;
+    const post=(id=a.workspaceId,confirmation=id,token=challenge,site=origin,login=owner['Tailscale-User-Login'])=>
+      request(path,{method:'POST',headers:{'Tailscale-User-Login':login,Origin:site},body:new URLSearchParams({id,confirmation,challenge:token})});
+    expect((await post(a.workspaceId,a.workspaceId,challenge,origin,'member@example.test')).status).toBe(403);
+    expect((await post(a.workspaceId,a.workspaceId,challenge,'https://other.example.test')).status).toBe(403);
+    expect((await post(b.workspaceId)).status).toBe(403);
+    expect((await post(a.workspaceId,a.workspaceId,'invalid')).status).toBe(403);
+    expect((await post(a.workspaceId,b.workspaceId)).status).toBe(400);
+    expect(db.workspaceOverview().workspaces).toHaveLength(2);
+    expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(404);
+    expect((await review(a.workspaceId)).status).toBe(404);
+    expect(db.authenticate(a.secret)).toBeNull();
+    expect(db.authenticate(guest.secret)).toBeNull();
+    expect(()=>db.pair(pair.token)).toThrow();
+    expect(()=>db.recover(a.recoveryKey)).toThrow();
+    expect(db.workspaceOverview().workspaces).toMatchObject([{id:b.workspaceId,notes:1}]);
+    for(const table of ['notes','note_revisions','mutations','sync_events','devices','pairing_tokens','undo_actions'])
+      expect(db.db.query('SELECT 1 FROM '+table+' WHERE workspace_id=?').all(a.workspaceId)).toHaveLength(0);
   }finally{db.close();}
 });

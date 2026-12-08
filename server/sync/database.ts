@@ -304,9 +304,13 @@ export class SyncDatabase {
   }
   deleteWorkspace(secret:string){
     const p=this.authenticate(secret);if(!p?.owner)throw Error('forbidden');
+    return this.deleteWorkspaceById(p.workspaceId)??[];
+  }
+  deleteWorkspaceById(workspaceId:string){
     return this.db.transaction(()=>{
-      const ids=this.db.query<{id:string},[string]>('SELECT id FROM devices WHERE workspace_id=?').all(p.workspaceId).map(d=>d.id);
-      this.db.run('DELETE FROM workspaces WHERE id=?',[p.workspaceId]);return ids;
+      const ids=this.db.query<{id:string},[string]>('SELECT id FROM devices WHERE workspace_id=?').all(workspaceId).map(d=>d.id);
+      const result=this.db.query('DELETE FROM workspaces WHERE id=? RETURNING id').get(workspaceId);
+      return result?ids:null;
     })();
   }
 }

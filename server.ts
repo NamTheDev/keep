@@ -11,7 +11,7 @@ const adminOwner=Bun.env.KEEP_ADMIN_OWNER_LOGIN;
 if(cloud&&adminOwner){
   const adminPort=Number(Bun.env.KEEP_ADMIN_PORT||3001);
   if(!Number.isSafeInteger(adminPort)||adminPort<1||adminPort>65535||adminPort===port)throw Error('Invalid Keep admin port');
-  const admin=configureAdmin(adminOwner,cloud.overview,()=>Bun.file(root+'/src/bootstrap.min.css'));
+  const admin=configureAdmin(adminOwner,Bun.env.KEEP_ADMIN_ORIGIN||'',cloud.overview,()=>Bun.file(root+'/src/bootstrap.min.css'),cloud.removeWorkspace);
   Bun.serve({port:adminPort,hostname:Bun.env.KEEP_ADMIN_BIND||'127.0.0.1',maxRequestBodySize:1024,fetch:admin});
 }
 const staticPaths=new Set(['/','/index.html','/app.js','/theme.js','/bootstrap.min.css','/style.css','/shell.css','/favicon.svg','/sync-storage-test.js']);

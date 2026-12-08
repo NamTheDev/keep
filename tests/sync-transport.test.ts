@@ -65,3 +65,36 @@ test('consumption persists across SQLite reopen and failed capacity does not bur
     db.close();
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test('admin deletion closes only the selected workspace websocket',async()=>{
+  const cloud=createCloud(':memory:',origin,2,'',signingKey);
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:cloud.fetch,websocket:cloud.websocket});
+  const sockets:WebSocket[]=[];
+  try{
+    const workspaces=[];
+    for(let i=0;i<2;i++){
+      const response=await fetch(new URL('/api/v1/workspaces',server.url),{
+        method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Keep-Request':'1'},
+        body:JSON.stringify({code:fixtureCreationCode(signingKey)})
+      });
+      expect(response.status).toBe(201);
+      const w=await response.json() as {workspaceId:string;session:string};
+      workspaces.push(w);
+      const ws=new WebSocket(new URL('/api/v1/sync',server.url).href.replace('http:','ws:'),{headers:{Origin:origin}});
+      sockets.push(ws);
+      await new Promise<void>((resolve,reject)=>{
+        ws.addEventListener('open',()=>ws.send(JSON.stringify({type:'auth',session:w.session})),{once:true});
+        ws.addEventListener('error',reject,{once:true});
+        ws.addEventListener('message',e=>JSON.parse(e.data).type==='ready'?resolve():reject(e.data),{once:true});
+      });
+    }
+    const firstClosed=new Promise<number>(resolve=>sockets[0]!.addEventListener('close',e=>resolve(e.code),{once:true}));
+    expect(cloud.removeWorkspace(workspaces[0]!.workspaceId)).toBe(true);
+    expect(await firstClosed).toBe(4001);
+    const second=sockets[1]!;
+    const pong=new Promise<string>(resolve=>second.addEventListener('message',e=>resolve(JSON.parse(e.data).type),{once:true}));
+    second.send(JSON.stringify({type:'ping'}));
+    expect(await pong).toBe('pong');
+    expect(cloud.overview().workspaces).toMatchObject([{id:workspaces[1]!.workspaceId}]);
+  }finally{for(const ws of sockets)ws.close();server.stop(true);}
+});
