@@ -6,6 +6,8 @@ A local-first notes app with a stock Bootstrap interface. It runs in the browser
 
 ## Using keep
 
+Keep starts in Dark. Choose Light under **Settings → Appearance → Theme**. The choice is saved in this browser, separately from note backups and cloud sync.
+
 Use the quick composer to capture notes; create notes/checklists, switch grid/list view, manage backups and open Settings from the navigation. Search stays next to the current view title. The top navigation includes All Notes, Reminders, Archive, Recycle Bin, Labels, and Data & help. Controls wrap on narrow screens.
 
 Features include editing, pinning, colors, labels, reminders, checklists, duplication, archive/trash, and JSON backup import/export. New workspaces start with no notes or labels; existing stored notes are preserved. Import and export are under Data & help. Note cards provide direct Edit, Color, Reminder, Labels, Archive, Copy and Move to Recycle Bin icons, with no overflow menu. Recycle Bin cards retain Restore and Delete permanently. Undo reverses only the affected note's archive/trash state. Cloud Undo is available with a compatible connected server and is confirmed only after its conditional inverse is accepted; conflicts are rejected without overwriting edits. Duplicate note preserves content, labels, reminders and archive membership, resets pin state, and regenerates note/item IDs and timestamps. The empty-state wording is intentional. Appearance preferences are in **Settings**. Keep uses one sync tab per browser profile; if another Keep tab is handling sync, close it and retry in the current tab. Error popups appear at the top. Keyboard shortcuts include Ctrl+K for search, Ctrl+Enter to save, and N outside text fields to create a note.

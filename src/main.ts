@@ -10,6 +10,12 @@ import {CloudSync} from './features/sync/client';
 import {mergeNote} from './features/sync/merge';
 import {duplicateNote,inverse,stateUndo,type UndoRecord} from './features/notes/actions';
 
+declare global {
+  interface Window {
+    setKeepTheme(theme: 'dark' | 'light'): boolean;
+  }
+}
+
 type Dialog = 'editor' | 'reminder' | 'labels' | 'settings' | 'about' | 'confirm' | null;
 type PopupKind = 'color' | 'labels' | null;
 interface PopupState { kind: PopupKind; target: string | null; anchor: HTMLElement | null; }
@@ -296,6 +302,7 @@ function renderDialog():void {
   if(dialog==='settings'){
     root.innerHTML=`<div class="dialog-backdrop d-flex align-items-center justify-content-center"><dialog class="dialog-window dialog show window medium rounded-7" role="dialog" aria-modal="true" aria-label="Settings" open>${windowHeader('keep — Settings')}
       <div class="dialog-body min-h-0 py-4"><p class="dialog-note form-text">${cloud?'Local notes stay in this browser unless you set up a cloud workspace.':'Notes stay in this browser.'}</p>
+      <fieldset class="settings-group d-grid gap-2 mb-3"><legend>Appearance</legend><label class="form-label mb-0" for="appearanceTheme">Theme</label><select class="form-select" id="appearanceTheme"><option value="dark"${document.documentElement.dataset.bsTheme==='dark'?' selected':''}>Dark</option><option value="light"${document.documentElement.dataset.bsTheme==='light'?' selected':''}>Light</option></select></fieldset>
       <fieldset class="settings-group d-grid gap-3 mb-3"><legend>Notes layout</legend><label class="simple-choice d-flex align-items-center gap-3"><input type="checkbox" data-action="toggleListFromSettings" ${data.list?'checked':''} class="check"> List layout</label></fieldset>
       ${cloud?.settings()??''}</div>
       <div class="dialog-footer d-flex flex-wrap justify-content-end align-items-center gap-3 py-3"><button class="chrome-btn primary btn-solid theme-primary btn rounded-5" data-action="closeDialog">OK</button></div></dialog></div>`;return;
@@ -459,6 +466,12 @@ app.addEventListener('click',event=>{
 });
 app.addEventListener('change',event=>{
   const node=event.target as HTMLElement;
+  if(node instanceof HTMLSelectElement && node.id==='appearanceTheme'){
+    if((node.value==='dark'||node.value==='light')&&!window.setKeepTheme(node.value)){
+      notify('Theme changed, but this browser could not save your preference.',true);
+    }
+    return;
+  }
   const input=node as HTMLInputElement;
   const action=node.getAttribute('data-action');
   if(action==='checkItem'){

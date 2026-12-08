@@ -24,15 +24,31 @@ with sync_playwright() as p:
     assert page.locator(".header-description").inner_text() == "Local-first notes"
     assert page.locator(".marquee-track, .marquee-toggle, .header-links").count() == 0
     assert page.locator("#navRoot").is_visible()
-    def assert_stock_theme(target):
+    def assert_stock_theme(target, theme="dark"):
         assert target.evaluate("""() => ({
           meta:document.querySelector('meta[name="color-scheme"]')?.content,
           root:document.documentElement.dataset.bsTheme,
           computed:getComputedStyle(document.documentElement).colorScheme,
           browser:document.querySelector('meta[name="theme-color"]')?.content,
+          darkReaderLock:document.querySelectorAll('meta[name="darkreader-lock"]').length,
           brandAccent:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-        })""")=={'meta':'light','root':'light','computed':'light','browser':'#ffffff','brandAccent':''}
+        })""")=={
+          'meta':theme,'root':theme,'computed':theme,
+          'browser':'#212529' if theme=='dark' else '#ffffff',
+          'darkReaderLock':1 if theme=='dark' else 0,'brandAccent':''
+        }
     assert_stock_theme(page)
+    page.locator('[data-action="settings"]').first.click()
+    theme_picker=page.get_by_label('Theme',exact=True)
+    expect(theme_picker).to_have_value('dark')
+    theme_picker.select_option('light')
+    assert_stock_theme(page,'light')
+    # The saved theme must apply even before the application bundle loads.
+    page.route('**/app.js*', lambda route: route.abort())
+    page.reload(wait_until='load')
+    assert_stock_theme(page,'light')
+    page.unroute('**/app.js*')
+    page.reload(wait_until='load')
     assert page.locator('link[href="./bootstrap.min.css"]').count() == 1
     assert page.locator('link[href^="./config.css"], script[src="./theme-signal.js"]').count() == 0
     expect(page.locator('.note-window')).to_have_count(0)
@@ -85,14 +101,12 @@ with sync_playwright() as p:
     assert visual['primaryClass'] and visual['primary'] == 'oklch(0.6 0.24 240)', visual
     page.screenshot(path=str(results/'desktop-bootstrap.png'),full_page=True)
     page.locator('[data-action="settings"]').first.click()
-    assert page.locator('input[data-action="toggleDarkMode"]').count() == 0
-    page.locator('[data-action="closeDialog"]').last.click()
-    page.evaluate("""() => {
-      const data=JSON.parse(localStorage.getItem('notekeep98-v1') || '{}');
-      localStorage.setItem('notekeep98-v1',JSON.stringify({...data,dark:true}));
-    }""")
+    expect(theme_picker).to_have_value('light')
+    theme_picker.select_option('dark')
+    assert_stock_theme(page)
     page.reload(wait_until='load')
     assert_stock_theme(page)
+    expect(page.locator('.note-window')).to_have_count(1)
     # Quick note is a genuine textarea, directly editable without a modal.
     quick=page.locator('#quickNoteText')
     assert quick.evaluate('(e)=>e.tagName')=='TEXTAREA'
@@ -317,12 +331,12 @@ with sync_playwright() as p:
     assert icon_filter == 'none', icon_filter
     mobile.locator('#navRoot [data-action="settings"]').click()
     backdrop=mobile.locator('.dialog-backdrop').evaluate('(e)=>getComputedStyle(e).backgroundColor')
-    assert backdrop=='rgba(0, 0, 0, 0.5)',backdrop
+    assert backdrop=='rgba(0, 0, 0, 0.65)',backdrop
     mobile.locator('.dialog-window [data-action="closeDialog"]').last.click()
     mobile.screenshot(path=str(results/'mobile-bootstrap.png'),full_page=True)
     mobile.reload(wait_until='load')
     mobile.locator('#navRoot [data-action="settings"]').click()
-    assert mobile.locator('input[data-action="toggleDarkMode"]').count() == 0
+    expect(mobile.get_by_label("Theme",exact=True)).to_have_value("dark")
     mobile.locator('[data-action="closeDialog"]').last.click()
     # Mobile quick composer expands without horizontal overflow and allows cancel.
     mobile_quick=mobile.locator('#quickNoteText')

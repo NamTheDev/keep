@@ -2,6 +2,8 @@
 
 ## Frontend
 
+- `src/theme.js` — runs before CSS, reads the browser-local theme preference (defaults to Dark), sets Bootstrap and browser color-scheme signals, and adds Dark Reader’s Dynamic-mode opt-out in Dark only. The Settings selector updates those signals immediately.
+
 - `src/main.ts` — stateful application coordinator: data mutations, commands, render updates, and event handlers.
 - `src/features/notes/data.ts` — note types, defaults, local storage, and migration compatibility.
 - `src/features/notes/selectors.ts` — pure note filtering and sorting.
