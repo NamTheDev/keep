@@ -12,7 +12,7 @@ services:
       KEEP_ORIGIN: https://namthedev.github.io
       KEEP_DATABASE_PATH: /data/keep.sqlite
       KEEP_MAX_WORKSPACES: "5"
-      KEEP_CREATE_KEY_HASH: ${KEEP_CREATE_KEY_HASH:?Workspace creation must be protected}
+      KEEP_CREATE_SIGNING_KEY: ${KEEP_CREATE_SIGNING_KEY:?Workspace creation must be protected}
     ports:
       - "127.0.0.1:5820:3000"
     volumes:

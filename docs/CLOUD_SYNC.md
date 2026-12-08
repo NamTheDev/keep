@@ -24,6 +24,8 @@ A compatible server advertises `targetedUndo` in its ready frame. Undo reference
 
 ## Homeserver operation
 
-Run the API-only Compose service with a protected deployment environment containing `KEEP_CREATE_KEY_HASH` (SHA-256 of the owner-held `kc_` code) and a server-local `KEEP_DATA_DIR` writable by the container user. The listener is loopback-only at `127.0.0.1:5820`; Tailscale Funnel exposes it on HTTPS port 10000. Keep creation codes, session credentials, recovery keys and database files out of Git. Do not set `KEEP_RESET_ID` in production maintenance.
+Run the API-only Compose service with a protected deployment environment containing `KEEP_CREATE_SIGNING_KEY` (64 hex characters from 32 cryptographically random bytes; shared securely with NamBot’s local signing-key file) and a server-local `KEEP_DATA_DIR` writable by the container user. The listener is loopback-only at `127.0.0.1:5820`; Tailscale Funnel exposes it on HTTPS port 10000. Keep creation codes, session credentials, recovery keys and database files out of Git. Do not set `KEEP_RESET_ID` in production maintenance.
 
 Before changing the public route, verify local health and CORS, guest rejection, authenticated read/write, and the WebSocket path. Pause public traffic with `sudo tailscale funnel --https=10000 off`. This does not delete the database. Re-enable only after a successful local verification.
+
+NamBot’s private guild command `/keep-code` is the only supported issuer. Each signed code expires after 10 minutes. The API validates its signature and expiry and records only its hash in the same SQLite transaction that creates the workspace. Concurrent submissions cannot allocate two workspaces; existing workspaces, pairing codes, and recovery keys are unchanged. The previous reusable code is invalid.

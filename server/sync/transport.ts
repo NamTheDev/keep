@@ -1,5 +1,6 @@
 import {SyncDatabase,type Principal} from './database';
-import {matchesSecret,validSecret} from './credentials';
+import {matchesSecret} from './credentials';
+import {creationVerifier} from './creation';
 import {SYNC_PROTOCOL_VERSION,type Mutation,type ServerMessage} from '../../src/features/sync/protocol';
 import type {Note} from '../../src/features/notes/data';
 
@@ -24,8 +25,8 @@ function validNote(x:unknown,id:string):x is Note{
 function validMutation(x:unknown):x is Mutation{
   return object(x)&&identifier(x.operationId)&&identifier(x.noteId)&&typeof x.baseRevision==='number'&&Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=0&&(x.value===null||validNote(x.value,x.noteId))&&(x.undoOf===undefined||(identifier(x.undoOf)&&x.undoOf!==x.operationId&&x.value===null&&x.baseRevision===0))&&Object.keys(x).every(k=>['operationId','noteId','baseRevision','value','undoOf'].includes(k));
 }
-export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId='',createKeyHash=''){
-  if(createKeyHash&&!/^[a-f0-9]{64}$/.test(createKeyHash))throw Error('Invalid workspace creation key configuration');
+export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId='',signingKey=''){
+  const verifyCode=creationVerifier(signingKey);
   if(!origin||!Number.isSafeInteger(maxWorkspaces)||maxWorkspaces<1||maxWorkspaces>100)throw Error('Invalid cloud configuration');
   const db=new SyncDatabase(path),sockets=new Set<Socket>(),rates=new Map<string,{count:number;until:number}>();
   if(resetId){const removed=db.resetOnce(resetId);if(removed!==null)console.log('Keep database reset completed: '+removed+' workspace(s) removed');}
@@ -56,16 +57,18 @@ export function createCloud(path:string,origin:string,maxWorkspaces=5,resetId=''
     try{
       if(req.method==='POST'&&['/api/v1/workspaces','/api/v1/pair','/api/v1/recover'].includes(route)){
         const b=await req.json();if(!object(b))return json({error:'invalid request'},400);
-        if(route.endsWith('workspaces')&&createKeyHash&&(!validSecret(b.code,'kc')||!matchesSecret(b.code,createKeyHash)))return json({error:'A valid workspace creation code is required.'},403);
+        const code=route.endsWith('workspaces')?verifyCode(b.code):null;
+        if(route.endsWith('workspaces')&&!code)return json({error:'A valid, unexpired workspace creation code from NamBot is required.'},403);
         expire();
         const ip=server.requestIP(req)?.address||'unknown',limit=route.endsWith('recover')?5:route.endsWith('workspaces')?3:10,ms=route.endsWith('recover')?900000:route.endsWith('workspaces')?3600000:60000;
         if(!allowed(route+ip,limit,ms)||!allowed(route+'-global',limit*5,ms))return json({error:'rate limit'},429);
         if(db.authenticate(s))return json({error:'Disconnect current workspace first'},409);
-        if(route.endsWith('workspaces')){
-          // Accountless creation is public; cap allocation and keep workspace data private.
-          const count=db.db.query('SELECT COUNT(*) AS n FROM workspaces').get() as {n:number};
-          if(count.n>=maxWorkspaces)return json({error:'Cloud workspace capacity reached. Existing workspaces are unaffected.'},503);
-          const x=db.createWorkspace();return json({workspaceId:x.workspaceId,deviceId:x.deviceId,owner:true,recoveryKey:x.recoveryKey,session:x.secret},201);
+        if(code){
+          const x=db.createWorkspace(code,maxWorkspaces);
+          if(x==='expired')return json({error:'This creation code expired. Get a new one from NamBot.'},403);
+          if(x==='used')return json({error:'This creation code was already used. Get a new one from NamBot.'},409);
+          if(x==='capacity')return json({error:'Cloud workspace capacity reached. Existing workspaces are unaffected.'},503);
+          return json({workspaceId:x.workspaceId,deviceId:x.deviceId,owner:true,recoveryKey:x.recoveryKey,session:x.secret},201);
         }
         if(route.endsWith('pair')){
           const x=db.pair(b.token);return json({workspaceId:x.workspaceId,deviceId:x.deviceId,owner:false,session:x.secret});

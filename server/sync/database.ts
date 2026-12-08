@@ -30,6 +30,8 @@ export class SyncDatabase {
       CREATE TABLE IF NOT EXISTS undo_actions(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, device_id TEXT NOT NULL, note_id TEXT NOT NULL, revision INTEGER NOT NULL, previous TEXT NOT NULL, expected TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(workspace_id,operation_id));
       CREATE TABLE IF NOT EXISTS sync_events(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, revision INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,revision));
       CREATE TABLE IF NOT EXISTS conflicts(workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, operation_id TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,operation_id));
+      CREATE TABLE IF NOT EXISTS used_creation_codes(hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS used_creation_codes_expiry ON used_creation_codes(expires_at);
       CREATE TABLE IF NOT EXISTS maintenance_resets(id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS devices_workspace ON devices(workspace_id);
       CREATE INDEX IF NOT EXISTS sessions_device ON sessions(device_id);
@@ -60,13 +62,24 @@ export class SyncDatabase {
     this.db.run('INSERT INTO sessions(hash,device_id,family_id,last_seen) VALUES(?,?,?,?)',[digestSecret(secret),deviceId,familyId,Date.now()]);
     return {deviceId,workspaceId,secret};
   }
-  /** Caller must enforce workspace capacity and request rate limits. */
-  createWorkspace(){
+  /** The public creation path consumes a verified code in the same transaction as allocation. */
+  createWorkspace():{deviceId:string;workspaceId:string;secret:string;recoveryKey:string};
+  createWorkspace(code:{hash:string;expiresAt:number},limit:number):{deviceId:string;workspaceId:string;secret:string;recoveryKey:string}|'used'|'expired'|'capacity';
+  createWorkspace(code?:{hash:string;expiresAt:number},limit=Infinity){
     return this.db.transaction(()=>{
+      if(code){
+        const now=Math.floor(Date.now()/1000);
+        if(code.expiresAt<=now)return 'expired' as const;
+        this.db.run('DELETE FROM used_creation_codes WHERE expires_at<=?',[now]);
+        if(this.db.query('SELECT hash FROM used_creation_codes WHERE hash=?').get(code.hash))return 'used' as const;
+        const count=this.db.query<{n:number},[]>('SELECT COUNT(*) AS n FROM workspaces').get()!.n;
+        if(count>=limit)return 'capacity' as const;
+        this.db.run('INSERT INTO used_creation_codes(hash,expires_at) VALUES(?,?)',[code.hash,code.expiresAt]);
+      }
       const workspaceId=randomUUID(),recoveryKey=issueSecret('kr');
       this.db.run('INSERT INTO workspaces(id,recovery_hash,created_at) VALUES(?,?,?)',[workspaceId,digestSecret(recoveryKey),Date.now()]);
       return {...this.session(workspaceId,true,null),recoveryKey};
-    })();
+    }).immediate();
   }
   authenticate(secret:unknown):Principal|null {
     if(!validSecret(secret,'ks'))return null;
